@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>주식시장 위험도 대시보드</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>주식시장 위험도 서비스</h1>
+      <div class="meta" id="status-text">데이터 불러오는 중...</div>
+    </div>
+    <div class="meta" id="base-date">기준일: -</div>
+  </header>
+
+  <div class="disclaimer">
+    본 위험도 점수는 투자 권유나 매수·매도 추천이 아닌 <strong>참고용 지표</strong>입니다.
+  </div>
+
+  <main class="container">
+    <section class="card">
+      <h2>주요 시장 지표 현황</h2>
+      <div class="grid-4" id="market-cards"></div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>시장 종합 위험도 (오늘)</h2>
+        <div id="gauge-chart" class="chart-box"></div>
+        <div class="indicator-list" id="indicator-summary"></div>
+      </div>
+
+      <div class="card">
+        <h2>최근 90일 위험도 추이</h2>
+        <div id="history-chart" class="chart-box"></div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>VIX 지수 추이</h2>
+        <div id="vix-chart" class="chart-box"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>시장 지표 추이 차트</h2>
+          <select id="market-symbol-select" class="select-box" aria-label="시장 지표 선택">
+            <option value="kospi">KOSPI</option>
+            <option value="nasdaq">NASDAQ</option>
+            <option value="usdkrw">원/달러 환율</option>
+          </select>
+        </div>
+        <div id="market-chart" class="chart-box"></div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>ETF TOP 10 (저위험 순)</h2>
+        <ul class="rank-list" id="etf-list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>개별 주식 TOP 10 (고위험 순)</h2>
+        <ul class="rank-list" id="stock-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
