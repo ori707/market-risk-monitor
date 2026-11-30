@@ -61,6 +61,20 @@ async function loadDashboardData() {
   };
 }
 
+function getRiskMeta(score, rawLevel) {
+  const clamped = Math.min(100, Math.max(0, Number(score) || 0));
+  if (clamped >= 75) {
+    return { level: rawLevel || "위험", color: "#ef4444" };
+  }
+  if (clamped >= 50) {
+    return { level: rawLevel || "주의", color: "#f97316" };
+  }
+  if (clamped >= 25) {
+    return { level: rawLevel || "보통", color: "#eab308" };
+  }
+  return { level: rawLevel || "안전", color: "#22c55e" };
+}
+
 function renderMarketCards(marketToday) {
   const container = document.getElementById("market-cards");
   const items = Array.isArray(marketToday?.data) ? marketToday.data : [];
@@ -103,50 +117,20 @@ function renderMarketCards(marketToday) {
     .join("");
 }
 
-function buildSmoothGaugeStops(steps = 24) {
-  const palette = [
-    [22, 163, 74],   // #16a34a (초록)
-    [132, 204, 22],  // #84cc16 (연두)
-    [234, 179, 8],   // #eab308 (노랑)
-    [249, 115, 22],  // #f97316 (주황)
-    [220, 38, 38],   // #dc2626 (빨강)
-  ];
-
-  const stops = [];
-  for (let i = 1; i <= steps; i++) {
-    const ratio = i / steps;
-    const pos = ratio * (palette.length - 1);
-    const idx = Math.min(Math.floor(pos), palette.length - 2);
-    const t = pos - idx;
-
-    const [r1, g1, b1] = palette[idx];
-    const [r2, g2, b2] = palette[idx + 1];
-
-    const r = Math.round(r1 + (r2 - r1) * t);
-    const g = Math.round(g1 + (g2 - g1) * t);
-    const b = Math.round(b1 + (b2 - b1) * t);
-
-    stops.push([Number(ratio.toFixed(4)), `rgb(${r}, ${g}, ${b})`]);
-  }
-  stops[stops.length - 1] = [1, "rgb(220, 38, 38)"];
-  return stops;
-}
-
-function resolveRiskLevel(score, rawLevel) {
-  if (rawLevel && rawLevel !== "-") return rawLevel;
-  if (score >= 75) return "위험";
-  if (score >= 50) return "주의";
-  if (score >= 25) return "보통";
-  return "안전";
-}
-
 function renderGauge(riskToday) {
   const chart = getOrCreateChart("gauge-chart");
-  const rawScore = typeof riskToday?.score === "number" ? riskToday.score : 0;
+  const rawScore = typeof riskToday?.score === "number" ? riskToday.score : Number(riskToday?.score) || 0;
   const score = Math.min(100, Math.max(0, rawScore));
-  const level = resolveRiskLevel(score, riskToday?.level);
+  const meta = getRiskMeta(score, riskToday?.level);
 
   chart.setOption({
+    tooltip: {
+      trigger: "item",
+      formatter: () => {
+        const baseDate = riskToday?.date ?? "-";
+        return `기준일: ${baseDate}<br/>종합 위험도: <strong>${score}점</strong> (${meta.level})`;
+      },
+    },
     series: [
       {
         type: "gauge",
@@ -157,7 +141,12 @@ function renderGauge(riskToday) {
         axisLine: {
           lineStyle: {
             width: 16,
-            color: buildSmoothGaugeStops(24),
+            color: [
+              [0.25, "#22c55e"], // 안전 (0~25)
+              [0.5, "#eab308"],  // 보통 (25~50)
+              [0.75, "#f97316"], // 주의 (50~75)
+              [1.0, "#ef4444"],  // 위험 (75~100)
+            ],
           },
         },
         axisTick: {
@@ -187,8 +176,8 @@ function renderGauge(riskToday) {
           offsetCenter: [0, "72%"],
           fontSize: 15,
           lineHeight: 20,
-          color: "#f4f4f6",
-          formatter: `{value}점\n${level}`,
+          color: meta.color,
+          formatter: `{value}점\n${meta.level}`,
         },
         data: [{ value: score }],
       },
@@ -199,22 +188,28 @@ function renderGauge(riskToday) {
   const w = riskToday?.weights ?? {};
   const summaryEl = document.getElementById("indicator-summary");
   summaryEl.innerHTML = `
-    <div>변동성: <strong>${ind.volatility ?? "-"}</strong> (${Math.round((w.volatility ?? 0) * 100)}%)</div>
-    <div>하락률: <strong>${ind.drawdown ?? "-"}</strong> (${Math.round((w.drawdown ?? 0) * 100)}%)</div>
-    <div>이격도: <strong>${ind.ma_gap ?? "-"}</strong> (${Math.round((w.ma_gap ?? 0) * 100)}%)</div>
-    <div>환율: <strong>${ind.fx ?? "-"}</strong> (${Math.round((w.fx ?? 0) * 100)}%)</div>
+    <div>변동성: <strong>${ind.volatility ?? "-"}점</strong> (${Math.round((w.volatility ?? 0) * 100)}%)</div>
+    <div>하락률: <strong>${ind.drawdown ?? "-"}점</strong> (${Math.round((w.drawdown ?? 0) * 100)}%)</div>
+    <div>이격도: <strong>${ind.ma_gap ?? "-"}점</strong> (${Math.round((w.ma_gap ?? 0) * 100)}%)</div>
+    <div>환율: <strong>${ind.fx ?? "-"}점</strong> (${Math.round((w.fx ?? 0) * 100)}%)</div>
   `;
 }
 
-function renderLineChart(domId, seriesData, seriesName, color, options = {}) {
-  const chart = getOrCreateChart(domId);
-  const rows = Array.isArray(seriesData) ? seriesData : [];
-  const { min = undefined, max = undefined, unit = "", scale = true } = options;
+function renderRiskHistoryChart(riskHistory) {
+  const chart = getOrCreateChart("history-chart");
+  const rows = Array.isArray(riskHistory?.data) ? riskHistory.data : [];
 
   chart.setOption({
     tooltip: {
       trigger: "axis",
-      valueFormatter: (val) => (val !== null && val !== undefined ? `${val}${unit}` : "-"),
+      formatter: (params) => {
+        const first = Array.isArray(params) ? params[0] : params;
+        if (!first) return "";
+        const row = rows[first.dataIndex] ?? {};
+        const score = row.score ?? first.value ?? "-";
+        const level = row.level ?? getRiskMeta(score).level;
+        return `${row.date ?? first.axisValue}<br/>위험도: <strong>${score}점</strong> (${level})`;
+      },
     },
     xAxis: {
       type: "category",
@@ -224,9 +219,49 @@ function renderLineChart(domId, seriesData, seriesName, color, options = {}) {
     },
     yAxis: {
       type: "value",
-      min,
-      max,
-      scale: min === undefined && max === undefined ? scale : false,
+      min: 0,
+      max: 100,
+      interval: 25,
+      axisLabel: {
+        color: "#9ca3af",
+        fontSize: 11,
+        formatter: "{value}점",
+      },
+      splitLine: { lineStyle: { color: "#222228" } },
+    },
+    series: [
+      {
+        name: "위험도 점수",
+        type: "line",
+        smooth: true,
+        symbol: "circle",
+        symbolSize: 5,
+        data: rows.map((r) => r.score),
+        lineStyle: { color: "#38bdf8", width: 2.5 },
+        itemStyle: { color: "#38bdf8" },
+        areaStyle: {
+          color: "rgba(56, 189, 248, 0.12)",
+        },
+      },
+    ],
+  });
+}
+
+function renderLineChart(domId, seriesData, seriesName, color) {
+  const chart = getOrCreateChart(domId);
+  const rows = Array.isArray(seriesData) ? seriesData : [];
+
+  chart.setOption({
+    tooltip: { trigger: "axis" },
+    xAxis: {
+      type: "category",
+      data: rows.map((r) => r.date),
+      axisLine: { lineStyle: { color: "#27272d" } },
+      axisLabel: { color: "#9ca3af", fontSize: 11 },
+    },
+    yAxis: {
+      type: "value",
+      scale: true,
       axisLabel: { color: "#9ca3af", fontSize: 11 },
       splitLine: { lineStyle: { color: "#222228" } },
     },
@@ -303,11 +338,7 @@ async function init() {
 
     renderMarketCards(data.marketToday);
     renderGauge(data.riskToday);
-    renderLineChart("history-chart", data.riskHistory?.data, "위험도 점수", "#38bdf8", {
-      min: 0,
-      max: 100,
-      unit: "점",
-    });
+    renderRiskHistoryChart(data.riskHistory);
     renderLineChart("vix-chart", data.vixHistory?.data, "VIX", "#fbbf24");
     bindMarketChartSelector(data.marketHistory);
     renderRankingList("etf-list", data.etfRanking);
