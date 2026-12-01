@@ -1,0 +1,382 @@
+from datetime import date, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.main import app
+
+
+client = TestClient(app)
+
+
+# 1. 기본 서버 테스트
+
+def test_root():
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.json()["message"] == "Market Risk Monitor API"
+
+
+def test_health():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+# 2. 자산 목록 API 테스트
+
+def test_assets_all():
+    response = client.get("/api/assets")
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["count"] == 24
+    assert len(body["data"]) == 24
+
+
+@pytest.mark.parametrize(
+    "asset_type, expected_count",
+    [
+        ("stock", 10),
+        ("etf", 10),
+        ("index", 4),
+    ],
+)
+def test_assets_filter(asset_type, expected_count):
+    response = client.get(
+        "/api/assets",
+        params={"type": asset_type},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["count"] == expected_count
+    assert len(body["data"]) == expected_count
+    assert all(
+        item["type"] == asset_type
+        for item in body["data"]
+    )
+
+
+def test_assets_invalid_type():
+    response = client.get(
+        "/api/assets",
+        params={"type": "invalid"},
+    )
+
+    assert response.status_code == 422
+
+
+# 3. 시장 위험도 API 테스트
+
+def test_risk_today():
+    response = client.get("/api/risk/today")
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["score"] == 68.75
+    assert body["level"] == "주의"
+    assert 0 <= body["score"] <= 100
+
+    calculated_score = sum(
+        body["indicators"][key] * weight
+        for key, weight in body["weights"].items()
+    )
+
+    assert sum(body["weights"].values()) == pytest.approx(1.0)
+    assert body["score"] == pytest.approx(calculated_score)
+
+
+@pytest.mark.parametrize("days", [1, 30, 90, 365, 1095])
+def test_risk_history(days):
+    response = client.get(
+        "/api/risk/history",
+        params={"days": days},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+    data = body["data"]
+
+    assert body["days"] == days
+    assert body["count"] == len(data)
+    assert 0 < len(data) <= days
+
+    dates = [
+        date.fromisoformat(item["date"])
+        for item in data
+    ]
+
+    end_date = date.fromisoformat(body["end_date"])
+    start_date = end_date - timedelta(days=days - 1)
+
+    assert dates == sorted(set(dates))
+    assert all(start_date <= d <= end_date for d in dates)
+    assert all(d.weekday() < 5 for d in dates)
+
+    for item in data:
+        score = item["score"]
+
+        assert 0 <= score <= 100
+
+        if score >= 75:
+            expected_level = "위험"
+        elif score >= 50:
+            expected_level = "주의"
+        elif score >= 25:
+            expected_level = "보통"
+        else:
+            expected_level = "안전"
+
+        assert item["level"] == expected_level
+
+
+@pytest.mark.parametrize("days", [0, -1, 1096, "abc"])
+def test_risk_history_invalid_days(days):
+    response = client.get(
+        "/api/risk/history",
+        params={"days": days},
+    )
+
+    assert response.status_code == 422
+
+
+def test_risk_today_history_consistency():
+    today = client.get("/api/risk/today").json()
+    history = client.get("/api/risk/history").json()
+
+    latest = history["data"][-1]
+
+    assert today["date"] == latest["date"]
+    assert today["score"] == latest["score"]
+    assert today["level"] == latest["level"]
+
+
+# 4. 종목 위험도 순위 API 테스트
+
+@pytest.mark.parametrize(
+    "asset_type, order",
+    [
+        ("etf", "asc"),
+        ("etf", "desc"),
+        ("stock", "asc"),
+        ("stock", "desc"),
+    ],
+)
+def test_ranking(asset_type, order):
+    response = client.get(
+        "/api/risk/ranking",
+        params={
+            "type": asset_type,
+            "order": order,
+            "limit": 10,
+        },
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+    data = body["data"]
+
+    assert len(data) == 10
+    assert body["count"] == 10
+    assert body["universe_size"] == 10
+
+    scores = [item["score"] for item in data]
+    ranks = [item["rank"] for item in data]
+
+    assert ranks == list(range(1, 11))
+    assert all(0 <= score <= 100 for score in scores)
+
+    assert scores == sorted(
+        scores,
+        reverse=(order == "desc"),
+    )
+
+
+@pytest.mark.parametrize("limit", [1, 3, 5])
+def test_ranking_limit(limit):
+    response = client.get(
+        "/api/risk/ranking",
+        params={
+            "type": "etf",
+            "order": "asc",
+            "limit": limit,
+        },
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()["data"]) == limit
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"type": "invalid"},
+        {"type": "etf", "order": "invalid"},
+        {"type": "etf", "limit": 0},
+        {"type": "etf", "limit": 101},
+        {},
+    ],
+)
+def test_ranking_invalid_params(params):
+    response = client.get(
+        "/api/risk/ranking",
+        params=params,
+    )
+
+    assert response.status_code == 422
+
+
+# 5. 시장 정보 API 테스트
+
+def test_market_today():
+    response = client.get("/api/market/today")
+    assert response.status_code == 200
+
+    data = response.json()["data"]
+
+    assert len(data) == 4
+
+    symbols = {item["symbol"] for item in data}
+
+    assert symbols == {
+        "kospi", "nasdaq", "usdkrw", "vix"
+    }
+
+
+@pytest.mark.parametrize(
+    "symbol",
+    ["kospi", "nasdaq", "usdkrw", "vix"],
+)
+@pytest.mark.parametrize("days", [90, 1095])
+def test_market_history(symbol, days):
+    response = client.get(
+        "/api/market/history",
+        params={
+            "symbol": symbol,
+            "days": days,
+        },
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+    data = body["data"]
+
+    assert body["symbol"] == symbol
+    assert body["days"] == days
+    assert body["count"] == len(data)
+    assert 0 < len(data) <= days
+
+    dates = [item["date"] for item in data]
+
+    assert dates == sorted(set(dates))
+    assert all(item["value"] > 0 for item in data)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"symbol": "invalid"},
+        {"symbol": "kospi", "days": 0},
+        {"symbol": "kospi", "days": 1096},
+        {},
+    ],
+)
+def test_market_invalid_params(params):
+    response = client.get(
+        "/api/market/history",
+        params=params,
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "symbol",
+    ["kospi", "nasdaq", "usdkrw", "vix"],
+)
+def test_market_today_history_consistency(symbol):
+    today = client.get("/api/market/today").json()
+
+    history = client.get(
+        "/api/market/history",
+        params={"symbol": symbol, "days": 90},
+    ).json()
+
+    latest = history["data"][-1]
+    previous = history["data"][-2]
+
+    item = next(
+        item for item in today["data"]
+        if item["symbol"] == symbol
+    )
+
+    assert item["date"] == latest["date"]
+    assert item["value"] == latest["value"]
+
+    change = latest["value"] - previous["value"]
+    change_rate = change / previous["value"] * 100
+
+    assert item["change"] == pytest.approx(
+        round(change, 2)
+    )
+
+    assert item["change_rate"] == pytest.approx(
+        round(change_rate, 2)
+    )
+
+
+# 6. CORS 테스트
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://localhost:5500",
+        "http://127.0.0.1:5500",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+)
+def test_cors_allowed_origin(origin):
+    response = client.get(
+        "/health",
+        headers={"Origin": origin},
+    )
+
+    assert response.status_code == 200
+
+    assert response.headers[
+        "access-control-allow-origin"
+    ] == origin
+
+
+def test_cors_disallowed_origin():
+    response = client.get(
+        "/health",
+        headers={"Origin": "http://example.com"},
+    )
+
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_preflight():
+    response = client.options(
+        "/api/assets",
+        headers={
+            "Origin": "http://localhost:5500",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+
+    assert response.status_code == 200
+
+    assert response.headers[
+        "access-control-allow-origin"
+    ] == "http://localhost:5500"
