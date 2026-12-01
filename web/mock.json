@@ -1,0 +1,226 @@
+{
+  "riskToday": {
+    "ticker": "KOSPI",
+    "date": "2026-11-27",
+    "score": 68.75,
+    "level": "주의",
+    "indicators": {
+      "volatility": 85.0,
+      "drawdown": 70.0,
+      "ma_gap": 60.0,
+      "fx": 40.0
+    },
+    "weights": {
+      "volatility": 0.35,
+      "drawdown": 0.3,
+      "ma_gap": 0.2,
+      "fx": 0.15
+    }
+  },
+  "riskHistory": {
+    "ticker": "KOSPI",
+    "days": 90,
+    "start_date": "2026-08-30",
+    "end_date": "2026-11-27",
+    "count": 5,
+    "data": [
+      { "date": "2026-08-30", "score": 38.0, "level": "보통" },
+      { "date": "2026-09-20", "score": 45.5, "level": "보통" },
+      { "date": "2026-10-15", "score": 54.0, "level": "주의" },
+      { "date": "2026-11-20", "score": 76.2, "level": "위험" },
+      { "date": "2026-11-27", "score": 68.75, "level": "주의" }
+    ]
+  },
+  "marketToday": {
+    "data": [
+      {
+        "symbol": "kospi",
+        "name": "KOSPI",
+        "date": "2026-11-27",
+        "value": 2640.0,
+        "change": -33.15,
+        "change_rate": -1.24,
+        "unit": "point"
+      },
+      {
+        "symbol": "nasdaq",
+        "name": "NASDAQ",
+        "date": "2026-11-27",
+        "value": 19120.5,
+        "change": -185.2,
+        "change_rate": -0.96,
+        "unit": "point"
+      },
+      {
+        "symbol": "usdkrw",
+        "name": "원/달러 환율",
+        "date": "2026-11-27",
+        "value": 1395.4,
+        "change": 8.2,
+        "change_rate": 0.59,
+        "unit": "KRW"
+      },
+      {
+        "symbol": "vix",
+        "name": "VIX",
+        "date": "2026-11-27",
+        "value": 23.84,
+        "change": 2.14,
+        "change_rate": 9.86,
+        "unit": "point"
+      }
+    ]
+  },
+  "vixHistory": {
+    "symbol": "vix",
+    "name": "VIX",
+    "unit": "point",
+    "days": 90,
+    "start_date": "2026-08-30",
+    "end_date": "2026-11-27",
+    "count": 5,
+    "data": [
+      { "date": "2026-08-30", "value": 15.1 },
+      { "date": "2026-09-20", "value": 16.4 },
+      { "date": "2026-10-15", "value": 18.2 },
+      { "date": "2026-11-20", "value": 26.5 },
+      { "date": "2026-11-27", "value": 23.84 }
+    ]
+  },
+  "marketHistory": {
+    "kospi": {
+      "symbol": "kospi",
+      "name": "KOSPI",
+      "unit": "point",
+      "days": 90,
+      "start_date": "2026-08-30",
+      "end_date": "2026-11-27",
+      "count": 5,
+      "data": [
+        { "date": "2026-08-30", "value": 2710.2 },
+        { "date": "2026-09-20", "value": 2695.8 },
+        { "date": "2026-10-15", "value": 2680.4 },
+        { "date": "2026-11-20", "value": 2612.0 },
+        { "date": "2026-11-27", "value": 2640.0 }
+      ]
+    },
+    "nasdaq": {
+      "symbol": "nasdaq",
+      "name": "NASDAQ",
+      "unit": "point",
+      "days": 90,
+      "start_date": "2026-08-30",
+      "end_date": "2026-11-27",
+      "count": 5,
+      "data": [
+        { "date": "2026-08-30", "value": 18450.0 },
+        { "date": "2026-09-20", "value": 18690.4 },
+        { "date": "2026-10-15", "value": 18910.2 },
+        { "date": "2026-11-20", "value": 19010.8 },
+        { "date": "2026-11-27", "value": 19120.5 }
+      ]
+    },
+    "usdkrw": {
+      "symbol": "usdkrw",
+      "name": "원/달러 환율",
+      "unit": "KRW",
+      "days": 90,
+      "start_date": "2026-08-30",
+      "end_date": "2026-11-27",
+      "count": 5,
+      "data": [
+        { "date": "2026-08-30", "value": 1358.0 },
+        { "date": "2026-09-20", "value": 1366.5 },
+        { "date": "2026-10-15", "value": 1379.2 },
+        { "date": "2026-11-20", "value": 1388.9 },
+        { "date": "2026-11-27", "value": 1395.4 }
+      ]
+    }
+  },
+  "etfRanking": {
+    "date": "2026-11-27",
+    "type": "etf",
+    "order": "asc",
+    "limit": 10,
+    "universe_size": 50,
+    "count": 3,
+    "data": [
+      {
+        "rank": 1,
+        "ticker": "069500",
+        "name": "KODEX 200",
+        "type": "etf",
+        "market": "KRX",
+        "score": 12.5,
+        "level": "안전",
+        "indicators": { "volatility": 10.0, "drawdown": 15.0, "ma_gap": 13.0 },
+        "reason": "낮은 변동성과 하락률"
+      },
+      {
+        "rank": 2,
+        "ticker": "148070",
+        "name": "KOSEF 국고채10년",
+        "type": "etf",
+        "market": "KRX",
+        "score": 16.0,
+        "level": "안전",
+        "indicators": { "volatility": 12.0, "drawdown": 18.0, "ma_gap": 18.0 },
+        "reason": "채권형 자산으로 가격 흔들림이 적음"
+      },
+      {
+        "rank": 3,
+        "ticker": "132030",
+        "name": "KODEX 골드선물(H)",
+        "type": "etf",
+        "market": "KRX",
+        "score": 21.0,
+        "level": "안전",
+        "indicators": { "volatility": 19.0, "drawdown": 22.0, "ma_gap": 22.0 },
+        "reason": "안전자산 수요로 중기 추세가 안정적임"
+      }
+    ]
+  },
+  "stockRanking": {
+    "date": "2026-11-27",
+    "type": "stock",
+    "order": "desc",
+    "limit": 10,
+    "universe_size": 50,
+    "count": 3,
+    "data": [
+      {
+        "rank": 1,
+        "ticker": "005930",
+        "name": "삼성전자",
+        "type": "stock",
+        "market": "KOSPI",
+        "score": 81.5,
+        "level": "위험",
+        "indicators": { "volatility": 86.0, "drawdown": 79.0, "ma_gap": 79.5 },
+        "reason": "단기 변동성 확대와 고점 대비 하락폭 반영"
+      },
+      {
+        "rank": 2,
+        "ticker": "000660",
+        "name": "SK하이닉스",
+        "type": "stock",
+        "market": "KOSPI",
+        "score": 78.0,
+        "level": "위험",
+        "indicators": { "volatility": 82.0, "drawdown": 75.0, "ma_gap": 77.0 },
+        "reason": "최근 변동성과 이격도 부담이 큰 편"
+      },
+      {
+        "rank": 3,
+        "ticker": "035420",
+        "name": "NAVER",
+        "type": "stock",
+        "market": "KOSPI",
+        "score": 66.0,
+        "level": "주의",
+        "indicators": { "volatility": 65.0, "drawdown": 68.0, "ma_gap": 65.0 },
+        "reason": "중기 이동평균선 하회 및 변동성 상승"
+      }
+    ]
+  }
+}
