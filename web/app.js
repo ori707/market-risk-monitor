@@ -11,9 +11,12 @@ function getOrCreateChart(domId) {
   return chartInstances[domId];
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, { optional = false } = {}) {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`API 요청 실패 (${res.status}): ${url}`);
+  if (!res.ok) {
+    if (optional && res.status === 404) return null;
+    throw new Error(`API 요청 실패 (${res.status}): ${url}`);
+  }
   return await res.json();
 }
 
@@ -30,8 +33,8 @@ async function loadDashboardData() {
     marketToday,
     vixHistory,
     kospiHistory,
-    nasdaqHistory,
     usdkrwHistory,
+    nasdaqHistory,
     etfRanking,
     stockRanking,
   ] = await Promise.all([
@@ -39,23 +42,27 @@ async function loadDashboardData() {
     fetchJson(`${API_BASE}/risk/history?days=90`),
     fetchJson(`${API_BASE}/market/today`),
     fetchJson(`${API_BASE}/market/history?symbol=vix&days=90`),
-    fetchJson(`${API_BASE}/market/history?symbol=kospi&days=90`),
-    fetchJson(`${API_BASE}/market/history?symbol=nasdaq&days=90`),
+    fetchJson(`${API_BASE}/market/history?symbol=kospi&days=1095`),
     fetchJson(`${API_BASE}/market/history?symbol=usdkrw&days=90`),
+    fetchJson(`${API_BASE}/market/history?symbol=nasdaq&days=90`, { optional: true }),
     fetchJson(`${API_BASE}/risk/ranking?type=etf&order=asc&limit=10`),
     fetchJson(`${API_BASE}/risk/ranking?type=stock&order=desc&limit=10`),
   ]);
+
+  const marketHistory = {
+    kospi: kospiHistory,
+    usdkrw: usdkrwHistory,
+  };
+  if (nasdaqHistory && Array.isArray(nasdaqHistory.data) && nasdaqHistory.data.length > 0) {
+    marketHistory.nasdaq = nasdaqHistory;
+  }
 
   return {
     riskToday,
     riskHistory,
     marketToday,
     vixHistory,
-    marketHistory: {
-      kospi: kospiHistory,
-      nasdaq: nasdaqHistory,
-      usdkrw: usdkrwHistory,
-    },
+    marketHistory,
     etfRanking,
     stockRanking,
   };
@@ -75,9 +82,40 @@ function getRiskMeta(score, rawLevel) {
   return { level: rawLevel || "안전", color: "#22c55e" };
 }
 
+function hasCollectedValue(val) {
+  return val !== null && val !== undefined && val !== "" && !Number.isNaN(Number(val));
+}
+
+function formatNumber(val, decimals = 2) {
+  const num = Number(val);
+  if (Number.isNaN(num)) return "-";
+  return num.toLocaleString("ko-KR", {
+    minimumFractionDigits: Number.isInteger(num) ? 0 : Math.min(decimals, 2),
+    maximumFractionDigits: decimals,
+  });
+}
+
+function formatSigned(val, suffix = "", decimals = 2) {
+  const num = Number(val);
+  if (val === null || val === undefined || Number.isNaN(num)) return "-";
+  const sign = num > 0 ? "+" : "";
+  return `${sign}${num.toLocaleString("ko-KR", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: decimals,
+  })}${suffix}`;
+}
+
 function renderMarketCards(marketToday) {
   const container = document.getElementById("market-cards");
-  const items = Array.isArray(marketToday?.data) ? marketToday.data : [];
+  const rawItems = Array.isArray(marketToday?.data) ? marketToday.data : [];
+
+  const items = rawItems.filter((item) => {
+    const sym = (item.symbol || "").toLowerCase();
+    if (sym === "nasdaq") {
+      return hasCollectedValue(item.value);
+    }
+    return true;
+  });
 
   if (items.length === 0) {
     container.innerHTML = `<div class="meta">표시할 시장 데이터가 없습니다.</div>`;
@@ -86,31 +124,27 @@ function renderMarketCards(marketToday) {
 
   container.innerHTML = items
     .map((item) => {
-      const val = item.value !== null && item.value !== undefined ? item.value : "-";
-      const numRate =
-        typeof item.change_rate === "number" ? item.change_rate : Number(item.change_rate);
-      const hasRate =
-        item.change_rate !== null && item.change_rate !== undefined && !Number.isNaN(numRate);
+      const hasVal = hasCollectedValue(item.value);
+      const valText = hasVal ? formatNumber(item.value) : "-";
+      const numChange = hasCollectedValue(item.change) ? Number(item.change) : null;
+      const numRate = hasCollectedValue(item.change_rate) ? Number(item.change_rate) : null;
 
+      const refNum = numChange !== null ? numChange : numRate;
       let toneClass = "";
-      let rateText = "-";
-      if (hasRate) {
-        if (numRate > 0) {
-          toneClass = "is-pos";
-          rateText = `+${numRate}%`;
-        } else if (numRate < 0) {
-          toneClass = "is-neg";
-          rateText = `${numRate}%`;
-        } else {
-          rateText = `${numRate}%`;
-        }
+      if (refNum !== null) {
+        if (refNum > 0) toneClass = "is-pos";
+        else if (refNum < 0) toneClass = "is-neg";
       }
+
+      const changeText = numChange !== null ? formatSigned(numChange) : "-";
+      const rateText = numRate !== null ? formatSigned(numRate, "%") : "-";
+      const unitLabel = item.unit ? ` (${item.unit})` : "";
 
       return `
         <div class="market-item">
-          <div class="market-name">${item.name ?? item.symbol} (${item.unit ?? ""})</div>
-          <div class="market-val">${val}</div>
-          <div class="market-chg ${toneClass}">전일 대비 ${rateText}</div>
+          <div class="market-name">${item.name ?? item.symbol}${unitLabel}</div>
+          <div class="market-val">${valText}</div>
+          <div class="market-chg ${toneClass}">전일 대비 ${changeText} (${rateText})</div>
         </div>
       `;
     })
@@ -119,7 +153,8 @@ function renderMarketCards(marketToday) {
 
 function renderGauge(riskToday) {
   const chart = getOrCreateChart("gauge-chart");
-  const rawScore = typeof riskToday?.score === "number" ? riskToday.score : Number(riskToday?.score) || 0;
+  const rawScore =
+    typeof riskToday?.score === "number" ? riskToday.score : Number(riskToday?.score) || 0;
   const score = Math.min(100, Math.max(0, rawScore));
   const meta = getRiskMeta(score, riskToday?.level);
 
@@ -142,10 +177,10 @@ function renderGauge(riskToday) {
           lineStyle: {
             width: 16,
             color: [
-              [0.25, "#22c55e"], // 안전 (0~25)
-              [0.5, "#eab308"],  // 보통 (25~50)
-              [0.75, "#f97316"], // 주의 (50~75)
-              [1.0, "#ef4444"],  // 위험 (75~100)
+              [0.25, "#22c55e"],
+              [0.5, "#eab308"],
+              [0.75, "#f97316"],
+              [1.0, "#ef4444"],
             ],
           },
         },
@@ -247,12 +282,25 @@ function renderRiskHistoryChart(riskHistory) {
   });
 }
 
-function renderLineChart(domId, seriesData, seriesName, color) {
+function renderLineChart(domId, historyObj, fallbackName, color) {
   const chart = getOrCreateChart(domId);
-  const rows = Array.isArray(seriesData) ? seriesData : [];
+  const rows = Array.isArray(historyObj?.data) ? historyObj.data : [];
+  const seriesName = historyObj?.name ?? fallbackName;
+  const unit = historyObj?.unit ?? "";
 
   chart.setOption({
-    tooltip: { trigger: "axis" },
+    tooltip: {
+      trigger: "axis",
+      formatter: (params) => {
+        const first = Array.isArray(params) ? params[0] : params;
+        if (!first) return "";
+        const row = rows[first.dataIndex] ?? {};
+        const rawVal = row.score ?? row.value ?? first.value;
+        const formattedVal = hasCollectedValue(rawVal) ? formatNumber(rawVal) : "-";
+        const unitSuffix = unit ? ` ${unit}` : "";
+        return `${row.date ?? first.axisValue}<br/>${seriesName}: <strong>${formattedVal}${unitSuffix}</strong>`;
+      },
+    },
     xAxis: {
       type: "category",
       data: rows.map((r) => r.date),
@@ -262,7 +310,11 @@ function renderLineChart(domId, seriesData, seriesName, color) {
     yAxis: {
       type: "value",
       scale: true,
-      axisLabel: { color: "#9ca3af", fontSize: 11 },
+      axisLabel: {
+        color: "#9ca3af",
+        fontSize: 11,
+        formatter: (val) => (unit ? `${val} ${unit}` : `${val}`),
+      },
       splitLine: { lineStyle: { color: "#222228" } },
     },
     series: [
@@ -309,15 +361,45 @@ function renderRankingList(listId, rankingObj) {
 
 function bindMarketChartSelector(marketHistory) {
   const selectEl = document.getElementById("market-symbol-select");
+  const metaEl = document.getElementById("market-chart-meta");
+
+  const nasdaqOption = Array.from(selectEl.options).find((opt) => opt.value === "nasdaq");
+  const hasNasdaqHistory =
+    Boolean(marketHistory?.nasdaq) &&
+    Array.isArray(marketHistory.nasdaq.data) &&
+    marketHistory.nasdaq.data.length > 0;
+
+  if (nasdaqOption) {
+    nasdaqOption.disabled = !hasNasdaqHistory;
+    nasdaqOption.textContent = hasNasdaqHistory ? "NASDAQ" : "NASDAQ (미수집)";
+  }
+
+  if (selectEl.value === "nasdaq" && !hasNasdaqHistory) {
+    selectEl.value = "kospi";
+  }
+
+  const colorMap = {
+    kospi: "#34d399",
+    usdkrw: "#60a5fa",
+    nasdaq: "#c084fc",
+  };
+
   const updateChart = () => {
     const symbol = selectEl.value;
     const selected = marketHistory?.[symbol];
     renderLineChart(
       "market-chart",
-      selected?.data,
+      selected,
       selected?.name ?? symbol.toUpperCase(),
-      "#34d399"
+      colorMap[symbol] ?? "#34d399"
     );
+
+    if (metaEl) {
+      const start = selected?.start_date ?? "-";
+      const end = selected?.end_date ?? "-";
+      const unit = selected?.unit ? ` · 단위: ${selected.unit}` : "";
+      metaEl.textContent = `기간: ${start} ~ ${end}${unit}`;
+    }
   };
 
   selectEl.addEventListener("change", updateChart);
@@ -339,7 +421,7 @@ async function init() {
     renderMarketCards(data.marketToday);
     renderGauge(data.riskToday);
     renderRiskHistoryChart(data.riskHistory);
-    renderLineChart("vix-chart", data.vixHistory?.data, "VIX", "#fbbf24");
+    renderLineChart("vix-chart", data.vixHistory, "VIX", "#fbbf24");
     bindMarketChartSelector(data.marketHistory);
     renderRankingList("etf-list", data.etfRanking);
     renderRankingList("stock-list", data.stockRanking);

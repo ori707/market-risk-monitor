@@ -43,18 +43,24 @@
       <div class="card">
         <h2>VIX 지수 추이</h2>
         <div id="vix-chart" class="chart-box"></div>
+        <div class="vix-desc">
+          <strong>VIX(변동성 지수, Volatility Index)란?</strong>
+          향후 30일간 S&P 500 지수의 예상 변동성을 나타내는 지표로, 흔히 <strong>시장 공포 지수</strong>로 불립니다.
+          일반적으로 수치가 낮을수록 시장이 안정적임을, 급등하거나 높은 수준을 유지할수록 단기 불안과 가격 흔들림이 커질 수 있음을 뜻합니다.
+        </div>
       </div>
 
       <div class="card">
         <div class="card-header">
           <h2>시장 지표 추이 차트</h2>
           <select id="market-symbol-select" class="select-box" aria-label="시장 지표 선택">
-            <option value="kospi">KOSPI</option>
-            <option value="nasdaq">NASDAQ</option>
+            <option value="kospi">KOSPI (최근 3년)</option>
             <option value="usdkrw">원/달러 환율</option>
+            <option value="nasdaq">NASDAQ</option>
           </select>
         </div>
         <div id="market-chart" class="chart-box"></div>
+        <div class="meta" id="market-chart-meta">기간: -</div>
       </div>
     </section>
 
