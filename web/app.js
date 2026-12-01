@@ -332,30 +332,44 @@ function renderLineChart(domId, historyObj, fallbackName, color) {
   });
 }
 
-function renderRankingList(listId, rankingObj) {
+function renderRankingList(listId, metaId, rankingObj) {
   const ul = document.getElementById(listId);
+  const metaEl = document.getElementById(metaId);
   const rows = Array.isArray(rankingObj?.data) ? rankingObj.data : [];
+  const baseDate = rankingObj?.date ?? "-";
+  const limit = rankingObj?.limit ?? 10;
+
+  if (metaEl) {
+    metaEl.textContent = `기준일: ${baseDate} (${rows.length}/${limit}건)`;
+  }
 
   if (rows.length === 0) {
-    ul.innerHTML = `<li class="rank-item meta">표시할 순위 데이터가 없습니다.</li>`;
+    ul.innerHTML = `<li class="rank-item meta">표시할 순위 데이터가 없습니다. (기준일: ${baseDate})</li>`;
     return;
   }
 
   ul.innerHTML = rows
-    .map(
-      (item) => `
-      <li class="rank-item">
-        <div class="rank-top">
-          <span>#${item.rank ?? "-"} ${item.name ?? item.ticker}</span>
-          <span>
-            <span class="badge">${item.level ?? "-"}</span>
-            <strong>${item.score ?? "-"}점</strong>
-          </span>
-        </div>
-        <div class="rank-reason">판단 근거: ${item.reason ?? "근거 정보 없음"}</div>
-      </li>
-    `
-    )
+    .map((item, idx) => {
+      const rankNum = item.rank ?? idx + 1;
+      const ticker = item.ticker ? ` [${item.ticker}]` : "";
+      const name = item.name ?? item.ticker ?? "종목명 미상";
+      const scoreText = hasCollectedValue(item.score) ? `${formatNumber(item.score)}점` : "N/A";
+      const levelText = item.level ?? "등급 없음";
+      const reasonText = item.reason ?? "근거 정보 없음";
+
+      return `
+        <li class="rank-item">
+          <div class="rank-top">
+            <span>#${rankNum} <strong>${name}</strong><span class="meta">${ticker}</span></span>
+            <span>
+              <span class="badge">${levelText}</span>
+              <strong>${scoreText}</strong>
+            </span>
+          </div>
+          <div class="rank-reason">판단 근거: ${reasonText}</div>
+        </li>
+      `;
+    })
     .join("");
 }
 
@@ -423,8 +437,8 @@ async function init() {
     renderRiskHistoryChart(data.riskHistory);
     renderLineChart("vix-chart", data.vixHistory, "VIX", "#fbbf24");
     bindMarketChartSelector(data.marketHistory);
-    renderRankingList("etf-list", data.etfRanking);
-    renderRankingList("stock-list", data.stockRanking);
+    renderRankingList("etf-list", "etf-meta", data.etfRanking);
+    renderRankingList("stock-list", "stock-meta", data.stockRanking);
 
     window.addEventListener("resize", () => {
       Object.values(chartInstances).forEach((chart) => chart.resize());
