@@ -3,11 +3,12 @@ ETF·개별 주식 수집 모듈 (#4)
 
 위험도 순위(안전 ETF TOP 10, 위험 주식 TOP 10)에 쓸 후보 종목을 정하고,
 종목별 일별 종가를 market_daily 테이블에 저장한다.
-전처리·중복 방지 저장은 #3의 market_collector 함수를 그대로 사용한다.
+전처리·중복 방지 저장·수집 기간 결정은 #3의 market_collector 함수를 그대로 사용한다.
 
 실행 (저장소 최상위 폴더, venv 활성화 상태)
-    python -m collector.asset_collector --select   # 후보 선정 + 3년치 수집 (처음 한 번, 후보를 새로 고를 때)
+    python -m collector.asset_collector --select   # 후보 선정 + 5년치 수집 (처음 한 번, 후보를 새로 고를 때)
     python -m collector.asset_collector            # 등록된 ETF·주식의 최근 종가만 추가 수집 (매일)
+    python -m collector.asset_collector --full     # 등록된 ETF·주식을 전체 기간 다시 수집
 
 후보 선정 기준 (--select)
 - ETF       : 시가총액 상위부터, 레버리지·인버스·현금성(CD금리, 머니마켓 등) 제외
@@ -15,24 +16,26 @@ ETF·개별 주식 수집 모듈 (#4)
 - 공통      : 점수 계산에 필요한 거래일 수(MIN_ROWS)가 안 되는 종목 제외
 - 기준을 통과한 종목이 유형별 목표 개수(TARGET_COUNT)가 될 때까지 위에서부터 채운다.
 - 이미 등록된 종목은 지우지 않는다. (이름·시장 정보만 갱신)
+
+DB 연결과 FinanceDataReader는 실제로 필요한 함수 안에서만 불러온다.
+그래서 .env(DB_URL)가 없어도 후보 선정 규칙은 import해서 테스트할 수 있다.
 """
 import argparse
 import logging
 import sys
 import time
 
-import FinanceDataReader as fdr
 import pandas as pd
-from sqlalchemy import text
 
 from collector.market_collector import (
     DEFAULT_YEARS,
+    _get_engine,
     clean_close,
     decide_start,
     get_last_date,
+    positive_int,
     save,
 )
-from db.connection import engine
 
 logger = logging.getLogger("asset_collector")
 
@@ -49,13 +52,11 @@ EXCLUDE_ETF_KEYWORDS = [
     "CD금리", "KOFR", "SOFR", "머니마켓", "단기자금", "MMF", "초단기", "단기채", "단기통안채", "금리액티브",
 ]
 
-UPSERT_ASSET_SQL = text(
-    """
+UPSERT_ASSET_SQL = """
     INSERT INTO assets (ticker, symbol, name, type, market, unit)
     VALUES (:ticker, NULL, :name, :type, :market, 'KRW') AS new
     ON DUPLICATE KEY UPDATE name = new.name, market = new.market
-    """
-)
+"""
 
 
 # ---------------------------------------------------------------------
@@ -106,12 +107,25 @@ def stock_candidates(listing: pd.DataFrame) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------
-# DB
+# 외부 연결 (필요할 때만 불러옴)
 # ---------------------------------------------------------------------
+def fetch_raw(ticker: str, start) -> pd.DataFrame:
+    """FinanceDataReader로 start 이후 원본 데이터를 받는다."""
+    import FinanceDataReader as fdr
+    return fdr.DataReader(ticker, start.isoformat())
+
+
+def fetch_listings() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """ETF 목록과 KRX 주식 목록을 받는다."""
+    import FinanceDataReader as fdr
+    return fdr.StockListing("ETF/KR"), fdr.StockListing("KRX")
+
+
 def upsert_asset(row) -> None:
     """종목을 assets에 등록한다. 이미 있으면 이름·시장만 갱신한다."""
-    with engine.begin() as conn:
-        conn.execute(UPSERT_ASSET_SQL, {
+    from sqlalchemy import text
+    with _get_engine().begin() as conn:
+        conn.execute(text(UPSERT_ASSET_SQL), {
             "ticker": row.ticker,
             "name": row.name[:50],   # name 컬럼이 VARCHAR(50)
             "type": row.type,
@@ -121,7 +135,8 @@ def upsert_asset(row) -> None:
 
 def registered_tickers() -> list[str]:
     """assets에 등록된 ETF·개별 주식 코드."""
-    with engine.connect() as conn:
+    from sqlalchemy import text
+    with _get_engine().connect() as conn:
         rows = conn.execute(text(
             "SELECT ticker FROM assets WHERE type IN ('etf', 'stock') ORDER BY type, ticker"
         )).scalars().all()
@@ -129,7 +144,7 @@ def registered_tickers() -> list[str]:
 
 
 # ---------------------------------------------------------------------
-# 후보 선정 + 3년치 수집 (--select)
+# 후보 선정 + 수집 (--select)
 # ---------------------------------------------------------------------
 def select_and_collect(candidates: pd.DataFrame, target: int, years: int) -> int:
     """
@@ -142,8 +157,7 @@ def select_and_collect(candidates: pd.DataFrame, target: int, years: int) -> int
         if kept >= target:
             break
         try:
-            raw = fdr.DataReader(row.ticker, start.isoformat())
-            df = clean_close(raw, row.ticker)
+            df = clean_close(fetch_raw(row.ticker, start), row.ticker)
         except Exception:
             logger.exception("%s %s: 수집 실패, 건너뜀", row.ticker, row.name)
             continue
@@ -159,14 +173,13 @@ def select_and_collect(candidates: pd.DataFrame, target: int, years: int) -> int
         kept += 1
         logger.info("[%s %d/%d] %s %s: %d행 저장", row.type, kept, target, row.ticker, row.name, len(df))
 
-    if kept < target:
+    if kept < target and not candidates.empty:
         logger.warning("%s: 목표 %d개 중 %d개만 등록했습니다.", candidates["type"].iloc[0], target, kept)
     return kept
 
 
 def run_select(years: int) -> bool:
-    etf_list = fdr.StockListing("ETF/KR")
-    stock_list = fdr.StockListing("KRX")
+    etf_list, stock_list = fetch_listings()
 
     ok = True
     for kind, candidates in [("etf", etf_candidates(etf_list)), ("stock", stock_candidates(stock_list))]:
@@ -177,9 +190,10 @@ def run_select(years: int) -> bool:
 
 
 # ---------------------------------------------------------------------
-# 매일 갱신 (기본 실행)
+# 매일 갱신 (기본 실행) / 전체 재수집 (--full)
 # ---------------------------------------------------------------------
-def run_update(years: int) -> bool:
+def run_update(years: int, full: bool = False) -> bool:
+    """등록된 ETF·주식을 수집한다. 전부 성공하면 True."""
     tickers = registered_tickers()
     if not tickers:
         logger.error("등록된 ETF·주식이 없습니다. --select로 먼저 후보를 선정하세요.")
@@ -189,8 +203,20 @@ def run_update(years: int) -> bool:
     for ticker in tickers:
         try:
             last_date = get_last_date(ticker)
-            start = decide_start(last_date, years=years)
-            df = clean_close(fdr.DataReader(ticker, start.isoformat()), ticker)
+            start = decide_start(last_date, years=years, full=full)
+            df = clean_close(fetch_raw(ticker, start), ticker)
+
+            # 빈 응답은 항상 실패로 본다. (#3 market_collector와 같은 기준)
+            # 추가 수집은 '마지막 저장일 7일 전'부터 요청하므로 이미 저장된 거래일이
+            # 반드시 포함된다. 그런데도 비었으면 제공처 오류다.
+            if df.empty:
+                logger.error(
+                    "%s: 받은 데이터가 없습니다 (start=%s, 마지막 저장일=%s)",
+                    ticker, start, last_date,
+                )
+                all_ok = False
+                continue
+
             count = save(df)
             logger.info("%s: %d행 저장", ticker, count)
         except Exception:
@@ -204,13 +230,18 @@ def run_update(years: int) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="ETF·개별 주식 종가 수집 (#4)")
     parser.add_argument("--select", action="store_true",
-                        help="시가총액 기준으로 후보를 선정하고 3년치를 수집")
-    parser.add_argument("--years", type=int, default=DEFAULT_YEARS,
-                        help=f"처음 수집할 기간(년), 기본 {DEFAULT_YEARS}")
+                        help="시가총액 기준으로 후보를 선정하고 전체 기간 수집")
+    parser.add_argument("--full", action="store_true",
+                        help="등록된 ETF·주식을 저장 여부와 관계없이 전체 기간 다시 수집")
+    parser.add_argument("--years", type=positive_int, default=DEFAULT_YEARS,
+                        help=f"처음 수집할 기간(년, 1 이상), 기본 {DEFAULT_YEARS}")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-    ok = run_select(args.years) if args.select else run_update(args.years)
+    if args.select:
+        ok = run_select(args.years)
+    else:
+        ok = run_update(args.years, full=args.full)
     return 0 if ok else 1
 
 
