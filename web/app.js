@@ -308,6 +308,54 @@ function renderGauge(riskTodayRes) {
   }
 }
 
+function normalizeHistoryRows(rawList, valueKeys = ["score", "value", "close", "price"]) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList.map((row) => {
+    const date = row?.date ?? row?.trade_date ?? row?.dt ?? "";
+    let picked = null;
+    for (const key of valueKeys) {
+      if (row && key in row && row[key] !== undefined && row[key] !== "") {
+        picked = row[key];
+        break;
+      }
+    }
+    return {
+      ...row,
+      date,
+      score: hasCollectedValue(picked) ? Number(picked) : null,
+      value: hasCollectedValue(picked) ? Number(picked) : null,
+    };
+  });
+}
+
+function normalizeRankingPayload(rankingObj) {
+  const obj = rankingObj ?? {};
+  const rawList = Array.isArray(obj.data)
+    ? obj.data
+    : Array.isArray(obj.items)
+      ? obj.items
+      : Array.isArray(obj.rankings)
+        ? obj.rankings
+        : [];
+
+  const limit = Number(obj.limit ?? obj.top_n) > 0 ? Number(obj.limit ?? obj.top_n) : 10;
+  const date = obj.date ?? obj.as_of_date ?? obj.base_date ?? "-";
+
+  const data = rawList.slice(0, limit).map((item, idx) => {
+    const rawScore = item?.score ?? item?.risk_score ?? item?.value ?? null;
+    return {
+      rank: item?.rank ?? idx + 1,
+      ticker: item?.ticker ?? item?.symbol ?? item?.code ?? "",
+      name: item?.name ?? item?.stock_name ?? item?.title ?? item?.ticker ?? "종목명 미상",
+      score: hasCollectedValue(rawScore) ? Number(rawScore) : null,
+      level: item?.level ?? item?.risk_level ?? null,
+      reason: item?.reason ?? item?.summary ?? item?.description ?? "근거 정보 없음",
+    };
+  });
+
+  return { date, limit, data };
+}
+
 function renderRiskHistoryChart(riskHistoryRes) {
   const chart = getOrCreateChart("history-chart");
   if (!chart) return;
@@ -317,7 +365,12 @@ function renderRiskHistoryChart(riskHistoryRes) {
     return;
   }
 
-  const rows = Array.isArray(riskHistoryRes.data?.data) ? riskHistoryRes.data.data : [];
+  const rawSeries = Array.isArray(riskHistoryRes.data?.data)
+    ? riskHistoryRes.data.data
+    : Array.isArray(riskHistoryRes.data?.items)
+      ? riskHistoryRes.data.items
+      : [];
+  const rows = normalizeHistoryRows(rawSeries, ["score", "risk_score", "value"]);
   if (rows.length === 0) {
     chart.clear();
     return;
@@ -383,7 +436,12 @@ function renderLineChart(domId, historyRes, fallbackName, color) {
   }
 
   const historyObj = historyRes.data ?? historyRes;
-  const rows = Array.isArray(historyObj?.data) ? historyObj.data : [];
+  const rawSeries = Array.isArray(historyObj?.data)
+    ? historyObj.data
+    : Array.isArray(historyObj?.items)
+      ? historyObj.items
+      : [];
+  const rows = normalizeHistoryRows(rawSeries, ["value", "score", "close", "price"]);
   if (rows.length === 0) {
     chart.clear();
     return;
@@ -457,11 +515,7 @@ function renderRankingList(listId, metaId, rankingRes) {
     return;
   }
 
-  const rankingObj = rankingRes.data ?? {};
-  const rawRows = Array.isArray(rankingObj.data) ? rankingObj.data : [];
-  const limit = Number(rankingObj.limit) > 0 ? Number(rankingObj.limit) : 10;
-  const rows = rawRows.slice(0, limit);
-  const baseDate = rankingObj.date ?? "-";
+  const { date: baseDate, limit, data: rows } = normalizeRankingPayload(rankingRes.data);
 
   if (metaEl) {
     metaEl.textContent = `기준일: ${baseDate} (${rows.length}/${limit}건)`;
