@@ -96,6 +96,14 @@ const GAUGE_AXIS_COLOR_STOPS = [...RISK_LEVEL_CONFIG]
   .map((item) => [item.axisStop, item.color]);
 
 function getRiskMeta(score, rawLevel) {
+  if (!hasCollectedValue(score)) {
+    return {
+      score: null,
+      hasScore: false,
+      level: rawLevel || "미산출",
+      color: "#71717a",
+    };
+  }
   const num = Number(score);
   const clamped = Number.isNaN(num) ? 0 : Math.min(100, Math.max(0, num));
   const matched =
@@ -104,6 +112,7 @@ function getRiskMeta(score, rawLevel) {
 
   return {
     score: clamped,
+    hasScore: true,
     level: rawLevel || matched.level,
     color: matched.color,
   };
