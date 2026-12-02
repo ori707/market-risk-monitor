@@ -458,9 +458,10 @@ function renderRankingList(listId, metaId, rankingRes) {
   }
 
   const rankingObj = rankingRes.data ?? {};
-  const rows = Array.isArray(rankingObj.data) ? rankingObj.data : [];
+  const rawRows = Array.isArray(rankingObj.data) ? rankingObj.data : [];
+  const limit = Number(rankingObj.limit) > 0 ? Number(rankingObj.limit) : 10;
+  const rows = rawRows.slice(0, limit);
   const baseDate = rankingObj.date ?? "-";
-  const limit = rankingObj.limit ?? 10;
 
   if (metaEl) {
     metaEl.textContent = `기준일: ${baseDate} (${rows.length}/${limit}건)`;
@@ -477,7 +478,9 @@ function renderRankingList(listId, metaId, rankingRes) {
       const ticker = item.ticker ? ` [${item.ticker}]` : "";
       const name = item.name ?? item.ticker ?? "종목명 미상";
       const scoreText = hasCollectedValue(item.score) ? `${formatNumber(item.score)}점` : "N/A";
-      const levelText = item.level ?? "등급 없음";
+      const meta = getRiskMeta(item.score, item.level);
+      const levelText = item.level ?? meta.level;
+      const badgeColor = meta.color;
       const reasonText = item.reason ?? "근거 정보 없음";
 
       return `
@@ -485,7 +488,7 @@ function renderRankingList(listId, metaId, rankingRes) {
           <div class="rank-top">
             <span>#${rankNum} <strong>${name}</strong><span class="meta">${ticker}</span></span>
             <span>
-              <span class="badge">${levelText}</span>
+              <span class="badge" style="color: ${badgeColor}; border-color: ${badgeColor};">${levelText}</span>
               <strong>${scoreText}</strong>
             </span>
           </div>
