@@ -323,13 +323,16 @@ function renderRiskHistoryChart(riskHistoryRes) {
     return;
   }
 
+  const pointSize = rows.length > 90 ? 0 : 5;
+
   chart.setOption({
     tooltip: {
       trigger: "axis",
       formatter: (params) => {
         const first = Array.isArray(params) ? params[0] : params;
         if (!first) return "";
-        const row = rows[first.dataIndex] ?? {};
+        const idx = typeof first.dataIndex === "number" ? first.dataIndex : 0;
+        const row = rows[idx] ?? {};
         const scoreText = hasCollectedValue(row.score) ? `${formatNumber(row.score)}점` : "-";
         const level = row.level ?? getRiskMeta(row.score).level;
         return `${row.date ?? first.axisValue}<br/>위험도: <strong>${scoreText}</strong> (${level})`;
@@ -339,7 +342,7 @@ function renderRiskHistoryChart(riskHistoryRes) {
       type: "category",
       data: rows.map((r) => r.date),
       axisLine: { lineStyle: { color: "#27272d" } },
-      axisLabel: { color: "#9ca3af", fontSize: 11 },
+      axisLabel: { color: "#9ca3af", fontSize: 11, hideOverlap: true },
     },
     yAxis: {
       type: "value",
@@ -358,8 +361,9 @@ function renderRiskHistoryChart(riskHistoryRes) {
         name: "위험도 점수",
         type: "line",
         smooth: true,
+        showSymbol: pointSize > 0,
         symbol: "circle",
-        symbolSize: 5,
+        symbolSize: pointSize,
         data: rows.map((r) => (hasCollectedValue(r.score) ? Number(r.score) : null)),
         lineStyle: { color: "#38bdf8", width: 2.5 },
         itemStyle: { color: "#38bdf8" },
