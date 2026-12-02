@@ -84,19 +84,42 @@ function formatSigned(val, suffix = "", decimals = 2) {
   })}${suffix}`;
 }
 
+const RISK_LEVEL_CONFIG = [
+  { min: 75, level: "위험", color: "#ef4444", axisStop: 1.0, label: "75점 이상: 위험" },
+  { min: 50, level: "주의", color: "#f97316", axisStop: 0.75, label: "50~74점: 주의" },
+  { min: 25, level: "보통", color: "#eab308", axisStop: 0.5, label: "25~49점: 보통" },
+  { min: 0, level: "안전", color: "#22c55e", axisStop: 0.25, label: "0~24점: 안전" },
+];
+
+const GAUGE_AXIS_COLOR_STOPS = [...RISK_LEVEL_CONFIG]
+  .reverse()
+  .map((item) => [item.axisStop, item.color]);
+
 function getRiskMeta(score, rawLevel) {
   const num = Number(score);
   const clamped = Number.isNaN(num) ? 0 : Math.min(100, Math.max(0, num));
-  if (clamped >= 75) {
-    return { level: rawLevel || "위험", color: "#ef4444" };
-  }
-  if (clamped >= 50) {
-    return { level: rawLevel || "주의", color: "#f97316" };
-  }
-  if (clamped >= 25) {
-    return { level: rawLevel || "보통", color: "#eab308" };
-  }
-  return { level: rawLevel || "안전", color: "#22c55e" };
+  const matched =
+    RISK_LEVEL_CONFIG.find((item) => clamped >= item.min) ??
+    RISK_LEVEL_CONFIG[RISK_LEVEL_CONFIG.length - 1];
+
+  return {
+    score: clamped,
+    level: rawLevel || matched.level,
+    color: matched.color,
+  };
+}
+
+function renderRiskLegend() {
+  const legendEl = document.getElementById("risk-legend");
+  if (!legendEl) return;
+
+  legendEl.innerHTML = RISK_LEVEL_CONFIG.map(
+    (item) =>
+      `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px;">` +
+      `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};"></span>` +
+      `<span>${item.label}</span>` +
+      `</span>`
+  ).join("");
 }
 
 function renderAssetsSummary(assetsRes) {
@@ -571,6 +594,7 @@ async function init() {
     }
   }
 
+  renderRiskLegend();
   renderAssetsSummary(assetsRes);
   renderMarketCards(marketTodayRes);
   renderGauge(riskTodayRes);
