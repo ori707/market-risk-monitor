@@ -2,11 +2,119 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import StaticPool
 
 from backend.main import app
+from backend.mock.assets import MOCK_ASSETS
+from backend.mock.market import MARKET_CONFIG, MOCK_MARKET_HISTORY
+from backend.mock.ranking import MOCK_ASSET_RISKS
+from backend.mock.risk import MOCK_DATE, MOCK_RISK_HISTORY, MOCK_RISK_TODAY
+from backend.services.database import get_connection
 
 
 client = TestClient(app)
+
+
+@pytest.fixture
+def database():
+    engine = create_engine(
+        "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False},
+    )
+    with engine.begin() as connection:
+        connection.exec_driver_sql("""
+            CREATE TABLE assets (
+                ticker TEXT PRIMARY KEY, symbol TEXT UNIQUE, name TEXT,
+                type TEXT, market TEXT, unit TEXT
+            )
+        """)
+        connection.exec_driver_sql("""
+            CREATE TABLE market_daily (
+                ticker TEXT, date DATE, close REAL, PRIMARY KEY (ticker, date)
+            )
+        """)
+        connection.exec_driver_sql("""
+            CREATE TABLE risk_score (
+                ticker TEXT, date DATE, volatility REAL, drawdown REAL, ma_gap REAL,
+                fx REAL, score REAL, level TEXT, PRIMARY KEY (ticker, date)
+            )
+        """)
+        symbols = {"KS11": "kospi", "IXIC": "nasdaq", "USD/KRW": "usdkrw", "VIX": "vix"}
+        assets = [{**asset, "symbol": None, "unit": "KRW"}
+                  for asset in MOCK_ASSETS if asset["type"] != "index"]
+        assets.extend(
+            {"ticker": ticker, "symbol": symbol, "type": "index", "market": market,
+             "name": MARKET_CONFIG[symbol]["name"], "unit": MARKET_CONFIG[symbol]["unit"]}
+            for (ticker, symbol), market in zip(symbols.items(), ("KOSPI", "NASDAQ", "FX", "CBOE"))
+        )
+        connection.execute(text("""
+            INSERT INTO assets VALUES (:ticker, :symbol, :name, :type, :market, :unit)
+        """), assets)
+        connection.execute(text("""
+            INSERT INTO market_daily VALUES (:ticker, :date, :value)
+        """), [
+            {"ticker": ticker, **point}
+            for ticker, symbol in symbols.items() for point in MOCK_MARKET_HISTORY[symbol]
+        ])
+        empty_indicators = dict.fromkeys(("volatility", "drawdown", "ma_gap", "fx"))
+        risk_rows = [
+            {"ticker": "KS11", **empty_indicators, **point,
+             **(MOCK_RISK_TODAY["indicators"] if point["date"] == MOCK_DATE else {})}
+            for point in MOCK_RISK_HISTORY
+        ]
+        risk_rows.extend(
+            {**asset, "date": MOCK_DATE, "fx": None, **asset["indicators"]}
+            for asset in MOCK_ASSET_RISKS
+        )
+        connection.execute(text("""
+            INSERT INTO risk_score
+            VALUES (:ticker, :date, :volatility, :drawdown, :ma_gap, :fx, :score, :level)
+        """), risk_rows)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def use_test_database(database):
+    def connect():
+        with database.connect() as connection:
+            yield connection
+
+    app.dependency_overrides[get_connection] = connect
+    yield
+    app.dependency_overrides.pop(get_connection)
+
+
+def test_empty_risk_scores(database):
+    with database.begin() as connection:
+        connection.exec_driver_sql("DELETE FROM risk_score")
+
+    response = client.get("/api/risk/today")
+    assert response.status_code == 200
+    assert response.json()["score"] is None
+    assert response.json()["level"] is None
+    assert client.get("/api/risk/history").json()["data"] == []
+    assert client.get("/api/risk/ranking?type=etf").json()["data"] == []
+
+
+def test_ranking_uses_one_snapshot_and_breaks_ties_by_ticker(database):
+    with database.begin() as connection:
+        connection.exec_driver_sql("UPDATE risk_score SET score = 55")
+        older_ticker = connection.exec_driver_sql(
+            "SELECT MIN(ticker) FROM assets WHERE type = 'etf'"
+        ).scalar_one()
+        connection.execute(text("""
+            UPDATE risk_score SET date = :older_date WHERE ticker = :ticker
+        """), {"older_date": MOCK_DATE - timedelta(days=1), "ticker": older_ticker})
+
+    body = client.get("/api/risk/ranking?type=etf&order=desc&limit=5").json()
+    tickers = [item["ticker"] for item in body["data"]]
+    assert body["date"] == MOCK_DATE.isoformat()
+    assert body["universe_size"] == 9
+    assert body["count"] == 5
+    assert tickers == sorted(tickers)
+    assert older_ticker not in tickers
+    assert all(item["reason"] for item in body["data"])
 
 
 # 1. 기본 서버 테스트
