@@ -177,13 +177,7 @@ function renderMarketCards(marketTodayRes) {
     ? marketTodayRes.data
     : [];
 
-  const items = rawItems.filter((item) => {
-    const sym = (item.symbol || "").toLowerCase();
-    if (sym === "nasdaq") {
-      return hasCollectedValue(item.value);
-    }
-    return true;
-  });
+  const items = rawItems;
 
   if (items.length === 0) {
     container.innerHTML = `<div class="meta">표시할 시장 데이터가 없습니다.</div>`;
@@ -192,20 +186,21 @@ function renderMarketCards(marketTodayRes) {
 
   container.innerHTML = items
     .map((item) => {
+      const sym = (item.symbol || "").toLowerCase();
       const hasVal = hasCollectedValue(item.value);
-      const valText = hasVal ? formatNumber(item.value) : "-";
+      const valText = hasVal ? formatNumber(item.value) : sym === "nasdaq" ? "미수집" : "N/A";
       const numChange = hasCollectedValue(item.change) ? Number(item.change) : null;
       const numRate = hasCollectedValue(item.change_rate) ? Number(item.change_rate) : null;
 
       const refNum = numChange !== null ? numChange : numRate;
       let toneClass = "";
-      if (refNum !== null) {
+      if (hasVal && refNum !== null) {
         if (refNum > 0) toneClass = "is-pos";
         else if (refNum < 0) toneClass = "is-neg";
       }
 
-      const changeText = numChange !== null ? formatSigned(numChange) : "-";
-      const rateText = numRate !== null ? formatSigned(numRate, "%") : "-";
+      const changeText = hasVal && numChange !== null ? formatSigned(numChange) : "-";
+      const rateText = hasVal && numRate !== null ? formatSigned(numRate, "%") : "-";
       const unitLabel = item.unit ? ` (${item.unit})` : "";
 
       return `
@@ -217,6 +212,71 @@ function renderMarketCards(marketTodayRes) {
       `;
     })
     .join("");
+}
+
+function isValidRiskScore(raw) {
+  if (raw === null || raw === undefined || raw === "" || typeof raw === "boolean") {
+    return false;
+  }
+  const num = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(num) && num >= 0 && num <= 100;
+}
+
+function getStrictRiskScore(raw) {
+  if (!isValidRiskScore(raw)) return null;
+  return typeof raw === "number" ? raw : Number(raw);
+}
+
+function inferRiskLevelFromScore(score) {
+  if (score === null) return "미산출";
+  if (score >= 75) return "위험";
+  if (score >= 50) return "주의";
+  if (score >= 25) return "보통";
+  return "안전";
+}
+
+function resolveRiskPresentation(rawScore, rawLevel) {
+  const hasRawScore = rawScore !== null && rawScore !== undefined && rawScore !== "";
+  const validScore = getStrictRiskScore(rawScore);
+
+  if (hasRawScore && validScore === null) {
+    return {
+      isInvalid: true,
+      isUncomputed: false,
+      score: null,
+      level: "오류",
+      color: "#ef4444",
+    };
+  }
+
+  const normalizedLevel =
+    typeof rawLevel === "string" && rawLevel.trim().length > 0
+      ? rawLevel.trim()
+      : validScore === null
+        ? "미산출"
+        : inferRiskLevelFromScore(validScore);
+
+  const levelColorMap = {
+    위험: "#ef4444",
+    주의: "#f59e0b",
+    보통: "#38bdf8",
+    안전: "#22c55e",
+    미산출: "#71717a",
+    오류: "#ef4444",
+  };
+
+  const color =
+    levelColorMap[normalizedLevel] ??
+    (typeof RISK_LEVEL_CONFIG === "object" && RISK_LEVEL_CONFIG?.[normalizedLevel]?.color) ??
+    "#71717a";
+
+  return {
+    isInvalid: false,
+    isUncomputed: validScore === null && normalizedLevel === "미산출",
+    score: validScore,
+    level: normalizedLevel,
+    color,
+  };
 }
 
 function renderGauge(riskTodayRes) {
@@ -231,10 +291,10 @@ function renderGauge(riskTodayRes) {
     return;
   }
 
+
   const riskToday = riskTodayRes.data;
-  const hasScore = hasCollectedValue(riskToday.score);
-  const score = hasScore ? Math.min(100, Math.max(0, Number(riskToday.score))) : 0;
-  const meta = getRiskMeta(score, riskToday.level);
+  const pres = resolveRiskPresentation(riskToday.score, riskToday.level);
+  const showNeedle = !pres.isUncomputed && !pres.isInvalid && pres.score !== null;
 
   if (chart) {
     chart.setOption({
@@ -242,8 +302,8 @@ function renderGauge(riskTodayRes) {
         trigger: "item",
         formatter: () => {
           const baseDate = riskToday.date ?? "-";
-          const displayScore = hasScore ? `${formatNumber(score)}점` : "N/A";
-          return `기준일: ${baseDate}<br/>종합 위험도: <strong>${displayScore}</strong> (${meta.level})`;
+          const displayScore = showNeedle ? `${formatNumber(pres.score)}점` : "N/A";
+          return `기준일: ${baseDate}<br/>종합 위험도: <strong>${displayScore}</strong> (${pres.level})`;
         },
       },
       series: [
@@ -256,42 +316,50 @@ function renderGauge(riskTodayRes) {
           axisLine: {
             lineStyle: {
               width: 16,
-              color: [
-                [0.25, "#22c55e"],
-                [0.5, "#eab308"],
-                [0.75, "#f97316"],
-                [1.0, "#ef4444"],
-              ],
+              color:
+                Array.isArray(GAUGE_AXIS_COLOR_STOPS) && GAUGE_AXIS_COLOR_STOPS.length > 0
+                  ? GAUGE_AXIS_COLOR_STOPS
+                  : [
+                      [0.25, "#22c55e"],
+                      [0.5, "#eab308"],
+                      [0.75, "#f97316"],
+                      [1.0, "#ef4444"],
+                    ],
             },
           },
           axisTick: { lineStyle: { color: "#52525b" } },
           splitLine: { lineStyle: { color: "#71717a" } },
           axisLabel: { color: "#a1a1aa", fontSize: 10 },
           pointer: {
-            show: true,
+            show: showNeedle,
             length: "62%",
             width: 5,
             itemStyle: { color: "#f4f4f6" },
           },
           anchor: {
-            show: true,
+            show: showNeedle,
             showAbove: true,
             size: 8,
             itemStyle: { color: "#f4f4f6" },
           },
           detail: {
-            valueAnimation: true,
+            valueAnimation: showNeedle,
             offsetCenter: [0, "72%"],
             fontSize: 15,
             lineHeight: 20,
-            color: meta.color,
-            formatter: hasScore ? `{value}점\n${meta.level}` : `N/A\n${meta.level}`,
+            color: pres.color,
+            formatter: showNeedle
+              ? `${formatNumber(pres.score)}점
+${pres.level}`
+              : `N/A
+${pres.level}`,
           },
-          data: [{ value: hasScore ? score : 0 }],
+          data: [{ value: showNeedle ? pres.score : null }],
         },
       ],
     });
   }
+
 
   if (summaryEl) {
     const ind = riskToday.indicators ?? {};
@@ -413,7 +481,7 @@ function renderRiskHistoryChart(riskHistoryRes) {
       {
         name: "위험도 점수",
         type: "line",
-        smooth: true,
+        smooth: false,
         showSymbol: pointSize > 0,
         symbol: "circle",
         symbolSize: pointSize,
@@ -490,7 +558,7 @@ function renderLineChart(domId, historyRes, fallbackName, color) {
       {
         name: seriesName,
         type: "line",
-        smooth: true,
+        smooth: false,
         symbol: "circle",
         symbolSize: 6,
         data: rows.map((r) => {
@@ -531,10 +599,10 @@ function renderRankingList(listId, metaId, rankingRes) {
       const rankNum = item.rank ?? idx + 1;
       const ticker = item.ticker ? ` [${item.ticker}]` : "";
       const name = item.name ?? item.ticker ?? "종목명 미상";
-      const scoreText = hasCollectedValue(item.score) ? `${formatNumber(item.score)}점` : "N/A";
-      const meta = getRiskMeta(item.score, item.level);
-      const levelText = item.level ?? meta.level;
-      const badgeColor = meta.color;
+      const pres = resolveRiskPresentation(item.score, item.level);
+      const scoreText = pres.score !== null ? `${formatNumber(pres.score)}점` : "N/A";
+      const levelText = pres.level;
+      const badgeColor = pres.color;
       const reasonText = item.reason ?? "근거 정보 없음";
 
       return `
@@ -644,6 +712,7 @@ async function init() {
     vixHistoryRes,
     kospiHistoryRes,
     usdkrwHistoryRes,
+    nasdaqHistoryRes,
   ];
   const failCount = allRes.filter((r) => Boolean(r.error)).length;
 
