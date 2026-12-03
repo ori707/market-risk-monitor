@@ -214,21 +214,44 @@ function renderMarketCards(marketTodayRes) {
     .join("");
 }
 
-function isValidRiskScore(raw) {
-  if (raw === null || raw === undefined || raw === "" || typeof raw === "boolean") {
+function isStrictlyValidScore(raw) {
+  if (raw === null || raw === undefined || typeof raw === "boolean") {
     return false;
   }
-  const num = typeof raw === "number" ? raw : Number(raw);
-  return Number.isFinite(num) && num >= 0 && num <= 100;
+  if (Array.isArray(raw) || typeof raw === "object") {
+    return false;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") return false;
+    const num = Number(trimmed);
+    return Number.isFinite(num) && num >= 0 && num <= 100;
+  }
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw >= 0 && raw <= 100;
+  }
+  return false;
 }
 
-function getStrictRiskScore(raw) {
-  if (!isValidRiskScore(raw)) return null;
-  return typeof raw === "number" ? raw : Number(raw);
+function parseStrictScore(raw) {
+  if (!isStrictlyValidScore(raw)) return null;
+  return typeof raw === "number" ? raw : Number(String(raw).trim());
+}
+
+function getUnifiedLevelColors() {
+  const cfg = typeof RISK_LEVEL_CONFIG === "object" && RISK_LEVEL_CONFIG ? RISK_LEVEL_CONFIG : {};
+  return {
+    안전: cfg["안전"]?.color ?? "#22c55e",
+    보통: cfg["보통"]?.color ?? "#38bdf8",
+    주의: cfg["주의"]?.color ?? "#f59e0b",
+    위험: cfg["위험"]?.color ?? "#ef4444",
+    미산출: cfg["미산출"]?.color ?? "#71717a",
+    오류: cfg["오류"]?.color ?? "#ef4444",
+  };
 }
 
 function inferRiskLevelFromScore(score) {
-  if (score === null) return "미산출";
+  if (score === null || score === undefined) return "미산출";
   if (score >= 75) return "위험";
   if (score >= 50) return "주의";
   if (score >= 25) return "보통";
@@ -236,46 +259,51 @@ function inferRiskLevelFromScore(score) {
 }
 
 function resolveRiskPresentation(rawScore, rawLevel) {
-  const hasRawScore = rawScore !== null && rawScore !== undefined && rawScore !== "";
-  const validScore = getStrictRiskScore(rawScore);
+  const colors = getUnifiedLevelColors();
+  const isBlankOrNull =
+    rawScore === null ||
+    rawScore === undefined ||
+    (typeof rawScore === "string" && rawScore.trim() === "");
 
-  if (hasRawScore && validScore === null) {
+  if (isBlankOrNull) {
+    const level =
+      typeof rawLevel === "string" && rawLevel.trim().length > 0
+        ? rawLevel.trim()
+        : "미산출";
+    return {
+      isInvalid: false,
+      isUncomputed: level === "미산출",
+      score: null,
+      level,
+      color: colors[level] ?? colors["미산출"],
+    };
+  }
+
+  const validScore = parseStrictScore(rawScore);
+  if (validScore === null) {
     return {
       isInvalid: true,
       isUncomputed: false,
       score: null,
       level: "오류",
-      color: "#ef4444",
+      color: colors["오류"],
     };
   }
 
   const normalizedLevel =
     typeof rawLevel === "string" && rawLevel.trim().length > 0
       ? rawLevel.trim()
-      : validScore === null
-        ? "미산출"
-        : inferRiskLevelFromScore(validScore);
-
-  const levelColorMap = {
-    위험: "#ef4444",
-    주의: "#f59e0b",
-    보통: "#38bdf8",
-    안전: "#22c55e",
-    미산출: "#71717a",
-    오류: "#ef4444",
-  };
-
-  const color =
-    levelColorMap[normalizedLevel] ??
-    (typeof RISK_LEVEL_CONFIG === "object" && RISK_LEVEL_CONFIG?.[normalizedLevel]?.color) ??
-    "#71717a";
+      : inferRiskLevelFromScore(validScore);
 
   return {
     isInvalid: false,
-    isUncomputed: validScore === null && normalizedLevel === "미산출",
+    isUncomputed: false,
     score: validScore,
     level: normalizedLevel,
-    color,
+    color:
+      colors[normalizedLevel] ??
+      colors[inferRiskLevelFromScore(validScore)] ??
+      colors["보통"],
   };
 }
 
@@ -688,7 +716,7 @@ async function init() {
     apiGet("/market/history", { symbol: "vix", days: 90 }),
     apiGet("/market/history", { symbol: "kospi", days: 1095 }),
     apiGet("/market/history", { symbol: "usdkrw", days: 90 }),
-    apiGet("/market/history", { symbol: "nasdaq", days: 90 }),
+    apiGet("/market/history", { symbol: "nasdaq", days: 1095 }),
   ]);
 
   const assetsRes = unwrapSettled(results[0], "/api/assets");
