@@ -128,7 +128,7 @@ def fake_env(monkeypatch):
 def test_select_skips_short_history(fake_env):
     fake_env["prices"] = {
         "005930": fake_prices(600),
-        "000660": fake_prices(300),   # 504일 미만 → 제외
+        "000660": fake_prices(200),   # 252일 미만 → 제외
         "373220": fake_prices(600),
     }
     candidates = stock_candidates(fake_krx_listing())

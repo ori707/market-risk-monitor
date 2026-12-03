@@ -40,7 +40,7 @@ from collector.market_collector import (
 logger = logging.getLogger("asset_collector")
 
 TARGET_COUNT = {"etf": 40, "stock": 40}   # 유형별 목표 후보 수 (#1 리뷰에서 30~50개로 합의)
-MIN_ROWS = 504                            # 점수 계산에 필요한 최소 거래일 (고점 252일 + 백분위 252일)
+MIN_ROWS = 252                            # 점수 계산에 필요한 최소 거래일 (고점 252일 + 백분위 252일)
 SCAN_LIMIT = 150                          # 유형별로 위에서부터 최대 몇 개까지 검사할지
 REQUEST_DELAY = 0.2                       # 데이터 제공처 부담을 줄이기 위한 요청 간격(초)
 
