@@ -5,6 +5,7 @@ from sqlalchemy import Date, text
 from sqlalchemy.engine import Connection
 
 from backend.analysis.asset_risk import ASSET_RISK_WEIGHTS
+from backend.analysis.market_risk import classify_risk_level
 
 MARKET_TICKER = "KS11"
 MARKET_SYMBOLS = ("kospi", "nasdaq", "usdkrw", "vix")
@@ -53,7 +54,7 @@ def market_today(connection: Connection) -> list[dict]:
         asset = assets[symbol]
         latest = rows(connection, """
             SELECT date, close AS value FROM market_daily
-            WHERE ticker = :ticker ORDER BY date DESC LIMIT 2
+            WHERE ticker = :ticker AND close > 0 ORDER BY date DESC LIMIT 2
         """, ticker=asset["ticker"])
         current = latest[0] if latest else {"date": today(), "value": None}
         change = change_rate = None
@@ -72,12 +73,12 @@ def market_today(connection: Connection) -> list[dict]:
 def market_history(connection: Connection, asset: dict, days: int) -> dict:
     ticker = asset["ticker"]
     latest, = rows(connection, """
-        SELECT MAX(date) AS date FROM market_daily WHERE ticker = :ticker
+        SELECT MAX(date) AS date FROM market_daily WHERE ticker = :ticker AND close > 0
     """, ticker=ticker)
     window = history_window(latest["date"], days)
     data = rows(connection, """
         SELECT date, close AS value FROM market_daily
-        WHERE ticker = :ticker AND date BETWEEN :start_date AND :end_date
+        WHERE ticker = :ticker AND close > 0 AND date BETWEEN :start_date AND :end_date
         ORDER BY date
     """, ticker=ticker, **window)
     return {**asset, **window, "count": len(data), "data": data}
@@ -85,23 +86,38 @@ def market_history(connection: Connection, asset: dict, days: int) -> dict:
 
 def latest_market_risk(connection: Connection) -> dict:
     latest = rows(connection, """
-        SELECT date, score, level, volatility, drawdown, ma_gap, fx
-        FROM risk_score WHERE ticker = :ticker ORDER BY date DESC LIMIT 1
+        SELECT date, score, volatility, drawdown, ma_gap, fx
+        FROM risk_score WHERE ticker = :ticker AND score BETWEEN 0 AND 100
+        ORDER BY date DESC LIMIT 1
     """, ticker=MARKET_TICKER)
     return latest[0] if latest else {}
 
 
 def risk_history(connection: Connection, days: int) -> dict:
     latest, = rows(connection, """
-        SELECT MAX(date) AS date FROM risk_score WHERE ticker = :ticker
+        SELECT MAX(date) AS date FROM risk_score
+        WHERE ticker = :ticker AND score BETWEEN 0 AND 100
     """, ticker=MARKET_TICKER)
     window = history_window(latest["date"], days)
     data = rows(connection, """
-        SELECT date, score, level FROM risk_score
-        WHERE ticker = :ticker AND date BETWEEN :start_date AND :end_date
+        SELECT date, score FROM risk_score
+        WHERE ticker = :ticker AND score BETWEEN 0 AND 100
+          AND date BETWEEN :start_date AND :end_date
         ORDER BY date
     """, ticker=MARKET_TICKER, **window)
-    return {**window, "count": len(data), "data": data}
+    return {
+        **window,
+        "count": len(data),
+        "data": [{**row, "level": classify_risk_level(row["score"])} for row in data],
+    }
+
+
+def risk_indicators(row: dict, keys: tuple[str, ...] = INDICATORS) -> dict:
+    indicators = {}
+    for key in keys:
+        score = row.get(key)
+        indicators[key] = score if score is not None and 0 <= score <= 100 else None
+    return indicators
 
 
 def ranking_reason(indicators: dict) -> str:
@@ -120,22 +136,26 @@ def ranking(connection: Connection, asset_type: str, order: str, limit: int) -> 
     latest, = rows(connection, """
         SELECT MAX(r.date) AS date
         FROM risk_score r JOIN assets a ON a.ticker = r.ticker
-        WHERE a.type = :asset_type
+        WHERE a.type = :asset_type AND r.score BETWEEN 0 AND 100
     """, asset_type=asset_type)
     snapshot = rows(connection, """
-        SELECT r.date, a.ticker, a.name, a.type, a.market, r.score, r.level,
+        SELECT r.date, a.ticker, a.name, a.type, a.market, r.score,
                r.volatility, r.drawdown, r.ma_gap
         FROM risk_score r JOIN assets a ON a.ticker = r.ticker
-        WHERE a.type = :asset_type AND r.date = :snapshot_date
+        WHERE a.type = :asset_type AND r.date = :snapshot_date AND r.score BETWEEN 0 AND 100
     """, asset_type=asset_type, snapshot_date=latest["date"])
     snapshot.sort(key=lambda row: (
         -row["score"] if order == "desc" else row["score"], row["ticker"],
     ))
     data = []
     for rank, row in enumerate(snapshot[:limit], start=1):
-        indicators = {key: row[key] for key in INDICATORS if key != "fx"}
+        indicators = risk_indicators(row, ("volatility", "drawdown", "ma_gap"))
         data.append({
-            **row, "rank": rank, "indicators": indicators, "reason": ranking_reason(indicators),
+            **row,
+            "rank": rank,
+            "level": classify_risk_level(row["score"]),
+            "indicators": indicators,
+            "reason": ranking_reason(indicators),
         })
     return {
         "date": latest["date"] or today(),

@@ -1,3 +1,5 @@
+from math import inf, nextafter
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -151,11 +153,14 @@ def test_weighted_score_missing():
     [
         (0, "안전"),
         (24.99, "안전"),
+        (nextafter(25, -inf), "보통"),
         (25, "보통"),
         (49.99, "보통"),
+        (nextafter(50, -inf), "주의"),
         (50, "주의"),
         (68.75, "주의"),
         (74.99, "주의"),
+        (nextafter(75, -inf), "위험"),
         (75, "위험"),
         (100, "위험"),
         (np.nan, None),

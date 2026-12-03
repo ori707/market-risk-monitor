@@ -1,8 +1,11 @@
 from datetime import date, timedelta
+import sys
+from types import ModuleType
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.pool import StaticPool
 
 from backend.main import app
@@ -115,6 +118,74 @@ def test_ranking_uses_one_snapshot_and_breaks_ties_by_ticker(database):
     assert tickers == sorted(tickers)
     assert older_ticker not in tickers
     assert all(item["reason"] for item in body["data"])
+
+
+def test_market_endpoints_ignore_invalid_prices_and_keep_empty_indicator(database):
+    with database.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO market_daily VALUES ('KS11', :date, 0)
+        """), {"date": MOCK_DATE + timedelta(days=1)})
+        connection.exec_driver_sql("DELETE FROM market_daily WHERE ticker = 'IXIC'")
+
+    market = client.get("/api/market/today").json()["data"]
+    kospi = next(item for item in market if item["symbol"] == "kospi")
+    nasdaq = next(item for item in market if item["symbol"] == "nasdaq")
+    history = client.get("/api/market/history?symbol=kospi&days=1").json()
+    assert kospi["date"] == history["end_date"] == MOCK_DATE.isoformat()
+    assert history["data"] == [{"date": kospi["date"], "value": kospi["value"]}]
+    assert nasdaq["value"] is nasdaq["change"] is nasdaq["change_rate"] is None
+    assert client.get("/api/market/history?symbol=nasdaq").json()["data"] == []
+
+
+def test_risk_endpoints_ignore_out_of_range_scores_and_match_levels(database):
+    with database.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO risk_score (ticker,date,score,level)
+            VALUES ('KS11',:date,101,'위험'), ('069500',:date,-1,'안전')
+        """), {"date": MOCK_DATE + timedelta(days=1)})
+        connection.execute(text("""
+            UPDATE risk_score SET score=75, level='주의', ma_gap=101
+            WHERE ticker IN ('KS11', '069500') AND date=:date
+        """), {"date": MOCK_DATE})
+
+    latest = client.get("/api/risk/today").json()
+    history = client.get("/api/risk/history?days=1").json()
+    ranking = client.get("/api/risk/ranking?type=etf&order=desc").json()
+    assert latest["date"] == history["end_date"] == ranking["date"] == MOCK_DATE.isoformat()
+    assert latest["level"] == "위험" and latest["indicators"]["ma_gap"] is None
+    assert history["data"] == [{"date": latest["date"], "score": 75, "level": "위험"}]
+    etf = next(item for item in ranking["data"] if item["ticker"] == "069500")
+    assert etf["level"] == "위험" and etf["indicators"]["ma_gap"] is None
+    assert ranking["count"] == 10
+
+
+@pytest.mark.parametrize("bad_url", [True, False])
+def test_database_failures_return_503_without_connection_details(monkeypatch, bad_url):
+    db = ModuleType("db.connection")
+    engine = create_engine("sqlite://")
+
+    def invalid_engine(name):
+        if name == "engine":
+            raise ArgumentError("sensitive configuration")
+        raise AttributeError(name)
+
+    if bad_url:
+        db.__getattr__ = invalid_engine
+        expected = "Database is not configured"
+    else:
+        db.engine = engine
+        expected = "Database is unavailable"
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setitem(sys.modules, "db.connection", db)
+            patch.delitem(app.dependency_overrides, get_connection)
+            response = client.get("/api/assets")
+            assert response.status_code == 503
+            assert response.json() == {"detail": expected}
+            assert client.get("/health").status_code == 200
+    finally:
+        engine.dispose()
 
 
 # 1. 기본 서버 테스트
