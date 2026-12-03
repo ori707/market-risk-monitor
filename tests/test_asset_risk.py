@@ -1,4 +1,3 @@
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -13,6 +12,16 @@ from backend.analysis.asset_risk import (
     calc_asset_risk,
 )
 
+from backend.analysis.asset_risk import (
+    calculate_asset_indicators,
+    extract_asset_snapshot,
+    normalize_cross_section,
+    calculate_asset_weighted_score,
+    score_asset_group,
+    rank_assets,
+    score_assets,
+    calc_asset_risk,
+)
 
 @pytest.fixture
 def sample_data():
@@ -412,3 +421,107 @@ def test_calc_asset_risk_group_independence(sample_data):
     )
 
     pd.testing.assert_frame_equal(original, changed)
+
+# 8. 전체 자산 위험도 점수 계산
+
+def test_score_assets_returns_all_assets(sample_data):
+    prices, _, dates = sample_data
+
+    assets = pd.DataFrame({
+        "ticker": [f"ETF{i:02d}" for i in range(15)],
+        "name": [f"ETF {i}" for i in range(15)],
+        "type": ["etf"] * 15,
+    })
+
+    expanded_prices = {
+        ticker: prices["A"].copy()
+        for ticker in assets["ticker"]
+    }
+
+    result = score_assets(
+        expanded_prices, assets, dates[-1], "etf"
+    )
+
+    assert len(result) == 15
+    assert set(result["ticker"]) == set(assets["ticker"])
+    assert result["score"].between(0, 100).all()
+    assert "rank" not in result.columns
+
+    ranked = rank_assets(result, limit=10)
+
+    assert len(ranked) == 10
+    assert len(result) == 15
+
+
+@pytest.mark.parametrize("asset_type, order", [
+    ("etf", "asc"),
+    ("stock", "desc"),
+])
+def test_score_assets_ranking_consistency(
+    sample_data, asset_type, order
+):
+    prices, assets, dates = sample_data
+
+    scored = score_assets(
+        prices, assets, dates[-1], asset_type
+    )
+
+    expected = rank_assets(
+        scored, order=order, limit=2
+    )
+
+    actual = calc_asset_risk(
+        prices, assets, dates[-1],
+        asset_type, order=order, limit=2,
+    )
+
+    pd.testing.assert_frame_equal(expected, actual)
+
+
+def test_score_assets_empty(sample_data):
+    prices, assets, dates = sample_data
+
+    result = score_assets(
+        prices, assets, dates[100], "etf"
+    )
+
+    assert result.empty
+    assert "score" in result.columns
+    assert "level" in result.columns
+
+
+def test_score_assets_invalid_type(sample_data):
+    prices, assets, dates = sample_data
+
+    with pytest.raises(ValueError):
+        score_assets(
+            prices, assets, dates[-1], "index"
+        )
+
+
+def test_score_assets_single_asset(sample_data):
+    prices, assets, dates = sample_data
+
+    assets = assets.loc[assets["ticker"] == "A"]
+
+    result = score_assets(
+        prices, assets, dates[-1], "etf"
+    )
+
+    assert len(result) == 1
+    assert result["score"].isna().all()
+    assert rank_assets(result).empty
+
+
+def test_score_assets_missing_price(sample_data):
+    prices, assets, dates = sample_data
+
+    prices = prices.copy()
+    del prices["A"]
+
+    result = score_assets(
+        prices, assets, dates[-1], "etf"
+    )
+
+    assert set(result["ticker"]) == {"B", "C"}
+    assert result["score"].notna().all()

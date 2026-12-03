@@ -164,24 +164,16 @@ def rank_assets(
 
     return result
 
-def calc_asset_risk(
+def score_assets(
     prices: dict[str, pd.Series],
     assets: pd.DataFrame,
     as_of_date: pd.Timestamp,
     asset_type: str,
-    order: str = "asc",
-    limit: int = 10,
 ) -> pd.DataFrame:
-    """동일 유형의 자산 위험도를 계산하고 순위를 반환한다."""
+    """동일 유형의 전체 자산 위험도 점수를 계산한다."""
 
     if asset_type not in ("stock", "etf"):
         raise ValueError("asset_type must be stock or etf")
-
-    if order not in ("asc", "desc"):
-        raise ValueError("order must be asc or desc")
-
-    if limit < 1:
-        raise ValueError("limit must be at least 1")
 
     as_of_date = pd.Timestamp(as_of_date)
 
@@ -225,7 +217,34 @@ def calc_asset_risk(
 
     snapshots = pd.DataFrame(rows, columns=columns)
 
-    scored_assets = score_asset_group(snapshots)
+    return score_asset_group(snapshots)
+
+
+def calc_asset_risk(
+    prices: dict[str, pd.Series],
+    assets: pd.DataFrame,
+    as_of_date: pd.Timestamp,
+    asset_type: str,
+    order: str = "asc",
+    limit: int = 10,
+) -> pd.DataFrame:
+    """동일 유형의 자산 위험도를 계산하고 순위를 반환한다."""
+
+    if asset_type not in ("stock", "etf"):
+        raise ValueError("asset_type must be stock or etf")
+
+    if order not in ("asc", "desc"):
+        raise ValueError("order must be asc or desc")
+
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+
+    scored_assets = score_assets(
+        prices=prices,
+        assets=assets,
+        as_of_date=as_of_date,
+        asset_type=asset_type,
+    )
 
     return rank_assets(
         scored_assets,
