@@ -226,3 +226,4 @@ venv/
 __pycache__/
 *.csv
 !tests/*.csv
+logs/
