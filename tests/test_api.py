@@ -378,6 +378,29 @@ def test_ranking(asset_type, order):
     )
 
 
+@pytest.mark.parametrize(("asset_type", "order"), [("etf", "asc"), ("stock", "desc")])
+def test_ranking_default_order_depends_on_asset_type(asset_type, order):
+    response = client.get("/api/risk/ranking", params={"type": asset_type, "limit": 3})
+    explicit = client.get(
+        "/api/risk/ranking",
+        params={"type": asset_type, "order": order, "limit": 3},
+    )
+
+    assert response.status_code == explicit.status_code == 200
+    assert response.json()["order"] == order
+    assert response.json() == explicit.json()
+
+
+def test_ranking_openapi_documents_conditional_default():
+    endpoint = client.get("/openapi.json").json()["paths"]["/api/risk/ranking"]["get"]
+    order = next(parameter for parameter in endpoint["parameters"] if parameter["name"] == "order")
+
+    assert not order["required"]
+    assert "default" not in order["schema"]
+    assert "ETFs in ascending order (asc)" in order["description"]
+    assert "stocks in descending order (desc)" in order["description"]
+
+
 @pytest.mark.parametrize("limit", [1, 3, 5])
 def test_ranking_limit(limit):
     response = client.get(

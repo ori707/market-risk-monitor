@@ -11,8 +11,13 @@ router = APIRouter(prefix="/api/risk", tags=["Ranking"])
 @router.get("/ranking", response_model=RankingResponse)
 def get_ranking(
     type: RankingType,
-    order: RankingOrder = "asc",
+    order: RankingOrder | None = Query(
+        default=None,
+        description="Omit to rank ETFs in ascending order (asc) or stocks in descending order (desc).",
+    ),
     limit: int = Query(default=10, ge=1, le=100),
     connection: Connection = Depends(get_connection),
 ):
+    if order is None:
+        order = "asc" if type == "etf" else "desc"
     return ranking(connection, type, order, limit)
