@@ -1,3 +1,5 @@
+from math import isclose
+
 import numpy as np
 import pandas as pd
 
@@ -112,7 +114,7 @@ def calculate_weighted_score(
         + fx_change_score * MARKET_RISK_WEIGHTS["fx_change"]
     )
 
-def classify_risk_level(score: float) -> str | None:
+def classify_risk_level(score: float | None) -> str | None:
     """위험도 점수를 4단계 등급으로 분류한다."""
 
     if pd.isna(score):
@@ -121,14 +123,11 @@ def classify_risk_level(score: float) -> str | None:
     if not 0 <= score <= 100:
         raise ValueError("score must be between 0 and 100")
 
-    if score < 25:
-        return "안전"
-    elif score < 50:
-        return "보통"
-    elif score < 75:
-        return "주의"
-    else:
-        return "위험"
+    # 정규화 점수의 가중합에서 경계값 바로 아래로 생기는 반올림 오차를 보정한다.
+    for threshold, level in ((75, "위험"), (50, "주의"), (25, "보통")):
+        if score >= threshold or isclose(score, threshold, rel_tol=0, abs_tol=1e-12):
+            return level
+    return "안전"
 
 def calc_risk(
     close: pd.Series,
