@@ -25,9 +25,9 @@ ETFS = [
 ]
 
 INDICES = [
-    ("KOSPI", "KOSPI", "KRX"),
-    ("NASDAQ", "NASDAQ", "NASDAQ"),
-    ("USDKRW", "원/달러 환율", "FX"),
+    ("KS11", "KOSPI", "KOSPI"),
+    ("IXIC", "NASDAQ", "NASDAQ"),
+    ("USD/KRW", "원/달러 환율", "FX"),
     ("VIX", "VIX", "CBOE"),
 ]
 

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>주식시장 위험도 대시보드</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <link rel="icon" href="data:," />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>주식시장 위험도 서비스</h1>
+      <div class="meta" id="status-text">API 데이터 불러오는 중...</div>
+      <div class="meta" id="assets-summary">분석 대상 자산: -</div>
+      <div class="meta" id="risk-legend"></div>
+    </div>
+    <div class="meta" id="base-date">기준일: -</div>
+  </header>
+
+  <div class="disclaimer">
+    본 위험도 점수는 투자 권유나 매수·매도 추천이 아닌 <strong>참고용 지표</strong>입니다.
+  </div>
+
+  <main class="container">
+    <section class="card">
+      <h2>주요 시장 지표 현황</h2>
+      <div class="grid-4" id="market-cards"></div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>시장 종합 위험도 (오늘)</h2>
+        <div id="gauge-chart" class="chart-box"></div>
+        <div class="indicator-list" id="indicator-summary"></div>
+      </div>
+
+      <div class="card">
+        <h2>최근 90일 위험도 추이</h2>
+        <div id="history-chart" class="chart-box"></div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>VIX 지수 추이</h2>
+        <div id="vix-chart" class="chart-box"></div>
+        <div class="vix-desc">
+          <strong>VIX(변동성 지수, Volatility Index)란?</strong>
+          향후 30일간 S&P 500 지수의 예상 변동성을 나타내는 지표로, 흔히 <strong>시장 공포 지수</strong>로 불립니다.
+          일반적으로 수치가 낮을수록 시장이 안정적임을, 급등하거나 높은 수준을 유지할수록 단기 불안과 가격 흔들림이 커질 수 있음을 뜻합니다.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>시장 지표 추이 차트</h2>
+          <select id="market-symbol-select" class="select-box" aria-label="시장 지표 선택">
+            <option value="kospi">KOSPI (최근 3년)</option>
+            <option value="usdkrw">원/달러 환율</option>
+            <option value="nasdaq">NASDAQ</option>
+          </select>
+        </div>
+        <div id="market-chart" class="chart-box"></div>
+        <div class="meta" id="market-chart-meta">기간: -</div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-header">
+          <h2>ETF TOP 10 (저위험 순)</h2>
+          <span class="meta" id="etf-meta">기준일: -</span>
+        </div>
+        <div class="meta" id="etf-guide">
+          상대적 위험도는 분석 대상 종목군 내 변동성·하락폭·이격도 등 위험 지표를 기준으로 산출한 비교 순위이며, 수익 또는 원금 보장을 의미하지 않습니다.
+        </div>
+        <ul class="rank-list" id="etf-list"></ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>개별 주식 TOP 10 (고위험 순)</h2>
+          <span class="meta" id="stock-meta">기준일: -</span>
+        </div>
+        <div class="meta" id="stock-guide">
+          상대적 위험도는 분석 대상 종목군 내 위험 점수를 기준으로 산출한 비교 순위이며, 실제 주가 변동이나 매매 결과를 보장하지 않습니다.
+        </div>
+        <ul class="rank-list" id="stock-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
