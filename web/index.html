@@ -66,12 +66,24 @@
 
     <section class="grid-2">
       <div class="card">
-        <h2>ETF TOP 10 (저위험 순)</h2>
+        <div class="card-header">
+          <h2>ETF TOP 10 (저위험 순)</h2>
+          <span class="meta" id="etf-meta">기준일: -</span>
+        </div>
+        <div class="meta" id="etf-guide">
+          상대적 위험도는 분석 대상 종목군 내 변동성·하락폭·이격도 등 위험 지표를 기준으로 산출한 비교 순위이며, 수익 또는 원금 보장을 의미하지 않습니다.
+        </div>
         <ul class="rank-list" id="etf-list"></ul>
       </div>
 
       <div class="card">
-        <h2>개별 주식 TOP 10 (고위험 순)</h2>
+        <div class="card-header">
+          <h2>개별 주식 TOP 10 (고위험 순)</h2>
+          <span class="meta" id="stock-meta">기준일: -</span>
+        </div>
+        <div class="meta" id="stock-guide">
+          상대적 위험도는 분석 대상 종목군 내 위험 점수를 기준으로 산출한 비교 순위이며, 실제 주가 변동이나 매매 결과를 보장하지 않습니다.
+        </div>
         <ul class="rank-list" id="stock-list"></ul>
       </div>
     </section>
