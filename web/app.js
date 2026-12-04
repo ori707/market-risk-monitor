@@ -95,29 +95,6 @@ const GAUGE_AXIS_COLOR_STOPS = [...RISK_LEVEL_CONFIG]
   .reverse()
   .map((item) => [item.axisStop, item.color]);
 
-function getRiskMeta(score, rawLevel) {
-  if (!hasCollectedValue(score)) {
-    return {
-      score: null,
-      hasScore: false,
-      level: rawLevel || "미산출",
-      color: "#71717a",
-    };
-  }
-  const num = Number(score);
-  const clamped = Number.isNaN(num) ? 0 : Math.min(100, Math.max(0, num));
-  const matched =
-    RISK_LEVEL_CONFIG.find((item) => clamped >= item.min) ??
-    RISK_LEVEL_CONFIG[RISK_LEVEL_CONFIG.length - 1];
-
-  return {
-    score: clamped,
-    hasScore: true,
-    level: rawLevel || matched.level,
-    color: matched.color,
-  };
-}
-
 function renderRiskLegend() {
   const legendEl = document.getElementById("risk-legend");
   if (!legendEl) return;
@@ -214,97 +191,41 @@ function renderMarketCards(marketTodayRes) {
     .join("");
 }
 
-function isStrictlyValidScore(raw) {
-  if (raw === null || raw === undefined || typeof raw === "boolean") {
-    return false;
+function parseStrictScore(raw) {
+  if (typeof raw !== "number" && (typeof raw !== "string" || raw.trim() === "")) {
+    return null;
   }
-  if (Array.isArray(raw) || typeof raw === "object") {
-    return false;
-  }
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    if (trimmed === "") return false;
-    const num = Number(trimmed);
-    return Number.isFinite(num) && num >= 0 && num <= 100;
-  }
-  if (typeof raw === "number") {
-    return Number.isFinite(raw) && raw >= 0 && raw <= 100;
-  }
-  return false;
+  const score = Number(raw);
+  return Number.isFinite(score) && score >= 0 && score <= 100 ? score : null;
 }
 
-function parseStrictScore(raw) {
-  if (!isStrictlyValidScore(raw)) return null;
-  return typeof raw === "number" ? raw : Number(String(raw).trim());
+function getRawRiskScore(row) {
+  const key = ["score", "risk_score", "value"].find((key) => Object.hasOwn(row ?? {}, key));
+  return key === undefined ? null : row[key];
 }
 
 function getUnifiedLevelColors() {
-  const cfg = typeof RISK_LEVEL_CONFIG === "object" && RISK_LEVEL_CONFIG ? RISK_LEVEL_CONFIG : {};
-  return {
-    안전: cfg["안전"]?.color ?? "#22c55e",
-    보통: cfg["보통"]?.color ?? "#38bdf8",
-    주의: cfg["주의"]?.color ?? "#f59e0b",
-    위험: cfg["위험"]?.color ?? "#ef4444",
-    미산출: cfg["미산출"]?.color ?? "#71717a",
-    오류: cfg["오류"]?.color ?? "#ef4444",
-  };
+  return Object.fromEntries(RISK_LEVEL_CONFIG.map(({ level, color }) => [level, color]));
 }
 
-function inferRiskLevelFromScore(score) {
-  if (score === null || score === undefined) return "미산출";
-  if (score >= 75) return "위험";
-  if (score >= 50) return "주의";
-  if (score >= 25) return "보통";
-  return "안전";
-}
+const RISK_LEVEL_COLORS = getUnifiedLevelColors();
 
 function resolveRiskPresentation(rawScore, rawLevel) {
-  const colors = getUnifiedLevelColors();
-  const isBlankOrNull =
-    rawScore === null ||
-    rawScore === undefined ||
-    (typeof rawScore === "string" && rawScore.trim() === "");
-
-  if (isBlankOrNull) {
-    const level =
-      typeof rawLevel === "string" && rawLevel.trim().length > 0
-        ? rawLevel.trim()
-        : "미산출";
+  const score = parseStrictScore(rawScore);
+  if (score === null) {
+    const missing = rawScore === null || rawScore === undefined;
     return {
-      isInvalid: false,
-      isUncomputed: level === "미산출",
       score: null,
-      level,
-      color: colors[level] ?? colors["미산출"],
+      level: missing ? "미산출" : "오류",
+      color: missing ? "#71717a" : RISK_LEVEL_COLORS["위험"],
     };
   }
 
-  const validScore = parseStrictScore(rawScore);
-  if (validScore === null) {
-    return {
-      isInvalid: true,
-      isUncomputed: false,
-      score: null,
-      level: "오류",
-      color: colors["오류"],
-    };
-  }
-
-  const normalizedLevel =
-    typeof rawLevel === "string" && rawLevel.trim().length > 0
-      ? rawLevel.trim()
-      : inferRiskLevelFromScore(validScore);
-
-  return {
-    isInvalid: false,
-    isUncomputed: false,
-    score: validScore,
-    level: normalizedLevel,
-    color:
-      colors[normalizedLevel] ??
-      colors[inferRiskLevelFromScore(validScore)] ??
-      colors["보통"],
-  };
+  const level = typeof rawLevel === "string" ? rawLevel.trim() : "";
+  const configuredLevel = Object.hasOwn(RISK_LEVEL_COLORS, level)
+    ? level
+    : RISK_LEVEL_CONFIG.find(({ min }) => score >= min).level;
+  return { score, level: configuredLevel, color: RISK_LEVEL_COLORS[configuredLevel] };
 }
 
 function renderGauge(riskTodayRes) {
@@ -322,7 +243,7 @@ function renderGauge(riskTodayRes) {
 
   const riskToday = riskTodayRes.data;
   const pres = resolveRiskPresentation(riskToday.score, riskToday.level);
-  const showNeedle = !pres.isUncomputed && !pres.isInvalid && pres.score !== null;
+  const showNeedle = pres.score !== null;
 
   if (chart) {
     chart.setOption({
@@ -344,15 +265,7 @@ function renderGauge(riskTodayRes) {
           axisLine: {
             lineStyle: {
               width: 16,
-              color:
-                Array.isArray(GAUGE_AXIS_COLOR_STOPS) && GAUGE_AXIS_COLOR_STOPS.length > 0
-                  ? GAUGE_AXIS_COLOR_STOPS
-                  : [
-                      [0.25, "#22c55e"],
-                      [0.5, "#eab308"],
-                      [0.75, "#f97316"],
-                      [1.0, "#ef4444"],
-                    ],
+              color: GAUGE_AXIS_COLOR_STOPS,
             },
           },
           axisTick: { lineStyle: { color: "#52525b" } },
@@ -392,7 +305,10 @@ ${pres.level}`,
   if (summaryEl) {
     const ind = riskToday.indicators ?? {};
     const w = riskToday.weights ?? {};
-    const fmtScore = (v) => (hasCollectedValue(v) ? `${formatNumber(v)}점` : "-");
+    const fmtScore = (raw) => {
+      const score = parseStrictScore(raw);
+      return score === null ? "-" : `${formatNumber(score)}점`;
+    };
     const fmtWeight = (v) => (hasCollectedValue(v) ? `${Math.round(Number(v) * 100)}%` : "-");
 
     summaryEl.innerHTML = `
@@ -438,12 +354,11 @@ function normalizeRankingPayload(rankingObj) {
   const date = obj.date ?? obj.as_of_date ?? obj.base_date ?? "-";
 
   const data = rawList.slice(0, limit).map((item, idx) => {
-    const rawScore = item?.score ?? item?.risk_score ?? item?.value ?? null;
     return {
       rank: item?.rank ?? idx + 1,
       ticker: item?.ticker ?? item?.symbol ?? item?.code ?? "",
       name: item?.name ?? item?.stock_name ?? item?.title ?? item?.ticker ?? "종목명 미상",
-      score: hasCollectedValue(rawScore) ? Number(rawScore) : null,
+      score: getRawRiskScore(item),
       level: item?.level ?? item?.risk_level ?? null,
       reason: item?.reason ?? item?.summary ?? item?.description ?? "근거 정보 없음",
     };
@@ -466,7 +381,10 @@ function renderRiskHistoryChart(riskHistoryRes) {
     : Array.isArray(riskHistoryRes.data?.items)
       ? riskHistoryRes.data.items
       : [];
-  const rows = normalizeHistoryRows(rawSeries, ["score", "risk_score", "value"]);
+  const rows = rawSeries.map((row) => ({
+    date: row?.date ?? row?.trade_date ?? row?.dt ?? "",
+    ...resolveRiskPresentation(getRawRiskScore(row), row?.level ?? row?.risk_level),
+  }));
   if (rows.length === 0) {
     chart.clear();
     return;
@@ -482,8 +400,8 @@ function renderRiskHistoryChart(riskHistoryRes) {
         if (!first) return "";
         const idx = typeof first.dataIndex === "number" ? first.dataIndex : 0;
         const row = rows[idx] ?? {};
-        const scoreText = hasCollectedValue(row.score) ? `${formatNumber(row.score)}점` : "-";
-        const level = row.level ?? getRiskMeta(row.score).level;
+        const scoreText = row.score == null ? "N/A" : `${formatNumber(row.score)}점`;
+        const level = row.level ?? "미산출";
         return `${row.date ?? first.axisValue}<br/>위험도: <strong>${scoreText}</strong> (${level})`;
       },
     },
@@ -513,7 +431,7 @@ function renderRiskHistoryChart(riskHistoryRes) {
         showSymbol: pointSize > 0,
         symbol: "circle",
         symbolSize: pointSize,
-        data: rows.map((r) => (hasCollectedValue(r.score) ? Number(r.score) : null)),
+        data: rows.map((row) => row.score),
         lineStyle: { color: "#38bdf8", width: 2.5 },
         itemStyle: { color: "#38bdf8" },
         areaStyle: { color: "rgba(56, 189, 248, 0.12)" },
